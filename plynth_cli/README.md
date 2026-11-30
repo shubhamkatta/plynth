@@ -55,6 +55,12 @@ plynth users list  --product chatbot --tenant acme
 # Invite a new user under the 'acme' tenant of 'chatbot'.
 plynth users invite --product chatbot --tenant acme --email alice@example.com
 
+# Run invite-only early access: close self-service signup, then approve
+# prospects one at a time and watch who takes up their invite.
+plynth products update chatbot --settings '{"features":{"invite_only":true}}'
+plynth products invite chatbot --email therapist@example.com --name "Dr Example" --plan practice
+plynth products invites chatbot --status pending
+
 # Grant feature credits.
 plynth credits grant \
   --product chatbot --tenant acme \
@@ -160,7 +166,7 @@ the same purpose without exporting an env var.
 | Group           | Commands                                                            |
 | --------------- | ------------------------------------------------------------------- |
 | `auth`          | `login`, `logout`, `me`, `whoami`                                   |
-| `products`      | `list`, `create`, `update`                                          |
+| `products`      | `list`, `create`, `update`, `invite`, `invites`                     |
 | `tenants`       | `list`, `create`, `activate`, `deactivate`, `expire`                |
 | `users`         | `list`, `invite`, `activate`, `deactivate`, `delete`                |
 | `plans`         | `list`, `create`, `update`                                          |

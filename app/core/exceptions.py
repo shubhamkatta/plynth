@@ -34,6 +34,16 @@ class Forbidden(AppError):
     code = "forbidden"
 
 
+class SignupClosed(Forbidden):
+    """Self-service signup is off for this product (invite-only early access).
+
+    A distinct `code` rather than a bare 403 so a client can tell "we are not
+    taking open signups" apart from "you may not do that" and show a
+    request-access flow instead of an error.
+    """
+    code = "signup_closed"
+
+
 class ValidationFailed(AppError):
     status_code = 422
     code = "validation_failed"

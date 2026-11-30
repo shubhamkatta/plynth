@@ -40,6 +40,21 @@ class InviteResponse(BaseModel):
     link: str | None = None
 
 
+class InviteListItem(BaseModel):
+    """One invite in the admin cohort listing. Never carries the token."""
+
+    id: UUID
+    email: str
+    full_name: str | None
+    kind: str
+    plan_code: str | None
+    #: pending | accepted | revoked | expired — derived, not stored.
+    status: str
+    created_at: datetime
+    expires_at: datetime
+    accepted_at: datetime | None
+
+
 class InviteTokenRequest(BaseModel):
     token: str = Field(min_length=20, max_length=128)
 

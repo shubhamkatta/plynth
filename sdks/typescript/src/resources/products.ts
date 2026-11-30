@@ -1,5 +1,5 @@
 import type { HttpClient } from "../http.js";
-import type { CreateProductRequest, Product, UpdateProductRequest, Invite, ProspectInviteCreateRequest } from "../types.js";
+import type { CreateProductRequest, Product, UpdateProductRequest, Invite, InviteListItem, InviteStatus, ProspectInviteCreateRequest } from "../types.js";
 
 export class ProductsResource {
   constructor(private readonly http: HttpClient) {}
@@ -21,6 +21,25 @@ export class ProductsResource {
       body: req,
       asPlatformAdmin: true,
       idempotent: true,
+    });
+  }
+
+  /**
+   * Every invite for a product, newest first, each with a derived `status`.
+   *
+   * This is how an invite-only product is run: `{ status: "pending" }` lists
+   * the people who were approved but have not signed up yet. Read-only, and
+   * the token is never returned.
+   */
+  async listInvites(
+    slug: string,
+    opts: { status?: InviteStatus } = {}
+  ): Promise<InviteListItem[]> {
+    return this.http.request<InviteListItem[]>({
+      method: "GET",
+      path: `/api/v1/admin/products/${slug}/invites`,
+      query: opts.status ? { status: opts.status } : undefined,
+      asPlatformAdmin: true,
     });
   }
 

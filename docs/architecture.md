@@ -595,6 +595,15 @@ from env vars / `.env`. Important keys:
 
 Per-product config (`Product.settings JSONB`):
 - `features.allow_parent_child_access` (bool, default `true`)
+- `features.google_auto_provision` (bool, default `false`) — a Google login for an
+  unknown email creates an account instead of being refused.
+- `features.invite_only` (bool, default `false`) — **invite-only early access.**
+  Closes self-service signup for this product: `POST /auth/register` and
+  `POST /auth/register-individual` answer `403 signup_closed`, and Google
+  auto-provisioning is refused even if `google_auto_provision` is true (it is
+  self-signup too). Accepting an invite is unaffected and becomes the only way
+  in — so an operator approves each prospect by issuing one. Default `false`
+  keeps open signup the behaviour for every product that has not opted in.
 - (future) `features.allow_jobs` (bool, default `true`)
 - (future) `storage.max_collections`, `storage.max_value_bytes`
 
@@ -808,8 +817,8 @@ Grouped by typical Electron use case. Full bodies + headers in
 
 | UI action | Endpoint | Notes |
 | --- | --- | --- |
-| Onboard new individual user | `POST /api/v1/auth/register-individual` | Derives slug; returns TokenPair |
-| Onboard a team / company | `POST /api/v1/auth/register` | Caller supplies tenant slug |
+| Onboard new individual user | `POST /api/v1/auth/register-individual` | Derives slug; returns TokenPair. `403 signup_closed` when the product sets `features.invite_only` |
+| Onboard a team / company | `POST /api/v1/auth/register` | Caller supplies tenant slug. Same `invite_only` gate |
 | Log in | `POST /api/v1/auth/login` | Returns `MfaChallengeRequired` if MFA enabled |
 | Complete MFA challenge | `POST /api/v1/auth/mfa/verify` | Submit code + `mfa_token` → TokenPair |
 | MFA status | `GET /api/v1/auth/mfa/status` | Auth required |
@@ -823,6 +832,7 @@ Grouped by typical Electron use case. Full bodies + headers in
 | Change password | `POST /api/v1/auth/password` | Revokes all refresh tokens |
 | Invite a teammate (join caller's tenant) | `POST /api/v1/users/invites` | `users:write`. Emails a single-use link; body `{email, full_name?, role_codes?, plan_code?}`. Response `link` only outside production |
 | Invite a prospect (gets OWN tenant) | `POST /api/v1/admin/products/{slug}/invites` | Platform-admin token. Same body minus `role_codes`, plus `send_email` (default true); `kind=new_tenant`. **Always returns `link`**, and `send_email=false` skips the email — the manual delivery path while SES is in sandbox. Tenant-admin invites still return `link` only outside production |
+| List a product's invites | `GET /api/v1/admin/products/{slug}/invites` | Platform-admin token. The cohort view: one row per invite with a derived `status` (`pending` \| `accepted` \| `revoked` \| `expired`), newest first; `?status=` filters. Never returns the token (only its SHA-256 is stored) |
 | Preview an invite (public) | `POST /api/v1/auth/invites/preview` | `{token}` → `{email, full_name, kind, plan_code, product_name, expires_at}`; POST keeps token out of URLs |
 | Accept an invite (public) | `POST /api/v1/auth/invites/accept` | `{token, password, full_name?}` → TokenPair. Single use; marks email verified |
 | Hosted accept page | `GET /invite?token=…` | Static HTML fallback for products without `settings.app_url` (not in OpenAPI) |

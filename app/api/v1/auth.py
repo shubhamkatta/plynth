@@ -38,6 +38,7 @@ async def register(
     product_id: RequireProduct,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> TokenPair:
+    await auth_svc.require_self_signup(db, product_id)
     await auth_svc.register(
         db,
         product_id=product_id,
@@ -75,7 +76,12 @@ async def register_individual(
     not a company. No tenant_name / tenant_slug required — the platform
     derives them. Under the hood it's a normal register with
     `type=individual`, so everything (subscription, credits, audit) works
-    identically. The user can later invite teammates if they want."""
+    identically. The user can later invite teammates if they want.
+
+    Refused with 403 `signup_closed` when the product runs invite-only
+    (`settings.features.invite_only`) — an invited prospect accepts at
+    `POST /auth/invites/accept` instead."""
+    await auth_svc.require_self_signup(db, product_id)
     await auth_svc.register_individual(
         db,
         product_id=product_id,

@@ -210,3 +210,45 @@ async def accept(
         tenant_slug=tenant_slug, user_agent=user_agent, ip_address=ip_address,
     )
     return access, refresh, exp
+
+
+def invite_status(invite: InviteToken, *, now: datetime | None = None) -> str:
+    """Derived lifecycle state: accepted | revoked | expired | pending.
+
+    Checked in that order — an accepted invite stays "accepted" after its
+    expiry passes, which is what someone auditing a cohort wants to see.
+    """
+    now = now or datetime.now(UTC)
+    if invite.accepted_at is not None:
+        return "accepted"
+    if invite.revoked_at is not None:
+        return "revoked"
+    if invite.expires_at <= now:
+        return "expired"
+    return "pending"
+
+
+async def list_invites(
+    db: AsyncSession,
+    *,
+    product_id: UUID,
+    status: str | None = None,
+) -> list[tuple[InviteToken, str]]:
+    """Every invite for a product, newest first, each with its derived status.
+
+    `status` filters on that derived value. Returns (invite, status) pairs so a
+    caller never re-derives it and the two cannot disagree.
+    """
+    with bypass_product(), bypass_tenant():
+        rows = (
+            await db.scalars(
+                select(InviteToken)
+                .where(InviteToken.product_id == product_id)
+                .order_by(InviteToken.created_at.desc())
+            )
+        ).all()
+    now = datetime.now(UTC)
+    pairs = [(inv, invite_status(inv, now=now)) for inv in rows]
+    if status is not None:
+        pairs = [pair for pair in pairs if pair[1] == status]
+    return pairs

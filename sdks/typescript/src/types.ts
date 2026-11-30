@@ -189,6 +189,28 @@ export interface Invite {
   link?: string | null;
 }
 
+/** Lifecycle state of an invite, derived server-side from its timestamps. */
+export type InviteStatus = "pending" | "accepted" | "revoked" | "expired";
+
+/**
+ * GET /admin/products/{slug}/invites — one row per invite, newest first.
+ *
+ * The cohort view for an invite-only product: `status: "pending"` is who has
+ * not taken up their invite yet. Never carries the token (only its SHA-256 is
+ * stored server-side, so it cannot be recovered).
+ */
+export interface InviteListItem {
+  id: string;
+  email: string;
+  full_name: string | null;
+  kind: string;
+  plan_code: string | null;
+  status: InviteStatus;
+  created_at: string;
+  expires_at: string;
+  accepted_at: string | null;
+}
+
 /** What an invitee is shown before accepting — no credential required. */
 export interface InvitePreview {
   email: string;

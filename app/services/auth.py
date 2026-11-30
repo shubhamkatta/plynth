@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import session_scope
-from app.core.exceptions import Conflict, NotFound, Unauthorized
+from app.core.exceptions import Conflict, NotFound, SignupClosed, Unauthorized
 from app.core.security import (
     decode_token,
     hash_password,
@@ -171,6 +171,38 @@ def _derive_individual_name(email: str, full_name: str | None) -> str:
     # Fall back to the email local-part with a friendly capitalisation.
     local = email.split("@", 1)[0]
     return local.replace(".", " ").replace("_", " ").replace("-", " ").title() or "User"
+
+
+async def product_features(db: AsyncSession, product_id: UUID) -> dict[str, Any]:
+    """`Product.settings.features` for this product, or {} if unset."""
+    with bypass_product(), bypass_tenant():
+        product = await db.get(Product, product_id)
+    if product is None:
+        return {}
+    features = (product.settings or {}).get("features") or {}
+    return features if isinstance(features, dict) else {}
+
+
+async def self_signup_allowed(db: AsyncSession, product_id: UUID) -> bool:
+    """False when the product runs invite-only (`features.invite_only`).
+
+    Default is True: open signup stays the behaviour for every product that
+    has not opted in, so turning this on is per-product and never global.
+    """
+    return not (await product_features(db, product_id)).get("invite_only", False)
+
+
+async def require_self_signup(db: AsyncSession, product_id: UUID) -> None:
+    """Gate the self-service signup routes. Raises `SignupClosed` (403).
+
+    Deliberately NOT called from `register`/`register_individual` themselves:
+    accepting an invite goes through those same functions, and an invite IS
+    the approval. Only the public signup entry points call this.
+    """
+    if not await self_signup_allowed(db, product_id):
+        raise SignupClosed(
+            "signup is invite-only right now; request access and we'll send you a link"
+        )
 
 
 async def register_individual(
@@ -626,10 +658,12 @@ async def verify_google_credentials(
         )
 
     if user is None:
-        product = await db.get(__import__("app.models.product",
-                                          fromlist=["Product"]).Product, product_id)
-        features = (product.settings or {}).get("features", {}) if product else {}
-        if not features.get("google_auto_provision", False):
+        features = await product_features(db, product_id)
+        # Auto-provisioning IS self-signup, so invite-only overrides the opt-in:
+        # otherwise Google would stay an open side door into a closed product.
+        if features.get("invite_only", False) or not features.get(
+            "google_auto_provision", False
+        ):
             raise Unauthorized("no account for this email; ask an admin to invite you")
         user, _tenant = await register_individual(
             db,

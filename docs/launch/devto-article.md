@@ -162,7 +162,7 @@ Pick Plynth if you're shipping multiple SaaS products on shared infrastructure, 
 
 ## Where we are today
 
-v0.1.0 shipped on 2026-05-25. 173+ tests passing against a real Postgres + Redis in roughly seventeen seconds. MIT licensed. Batteries-included Electron admin under `apps/admin-electron/` for managing every product, tenant, user, plan, subscription, credit wallet, and audit row from one window. `docs/ARCHITECTURE.md` is the source of truth, with focused docs for multi-product, multi-tenancy, RBAC, billing, credits, and deploy runbooks for DigitalOcean ($6 droplet + Caddy + Backblaze B2 backups) and Fly.io (Neon + Upstash). OpenAPI 3.1 committed at `docs/openapi.json`; docs site at [shubhamkatta.github.io/plynth](https://shubhamkatta.github.io/plynth).
+v0.1.0 shipped on 2026-05-25. 173+ tests passing against a real Postgres + Redis in roughly seventeen seconds. MIT licensed. Batteries-included Electron admin under `apps/admin-electron/` for managing every product, tenant, user, plan, subscription, credit wallet, and audit row from one window. `docs/ARCHITECTURE.md` is the source of truth, with focused docs for multi-product, multi-tenancy, RBAC, billing, credits, and a deploy runbook for DigitalOcean ($6 droplet + Caddy + Backblaze B2 backups). OpenAPI 3.1 committed at `docs/openapi.json`; docs site at [shubhamkatta.github.io/plynth](https://shubhamkatta.github.io/plynth).
 
 A small set of `good first issue` tasks is open — onboarding polish, regression coverage for edge cases that exist in code but aren't yet asserted, doc patches, and a `make new-product <slug>` convenience target. List at [github.com/shubhamkatta/plynth/labels/good first issue](https://github.com/shubhamkatta/plynth/labels/good%20first%20issue).
 

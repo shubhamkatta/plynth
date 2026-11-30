@@ -155,3 +155,86 @@ def update_cmd(
         f"{API_PREFIX}/admin/products/{slug}", json_body=body, as_platform_admin=True
     )
     print_output(data, as_json=as_json, columns=["slug", "name", "status", "is_active", "id"])
+
+
+@group.command("invite")
+@click.argument("slug")
+@click.option("--email", required=True, help="Prospect's email address.")
+@click.option("--name", "full_name", default=None, help="Prospect's name (used in the email).")
+@click.option(
+    "--plan",
+    "plan_code",
+    default=None,
+    help="Plan to pitch; echoed to the accept page so the app can route to checkout.",
+)
+@click.option(
+    "--send-email/--no-send-email",
+    "send_email",
+    default=False,
+    help="Email the link from the platform (default: don't — print it so you can send it yourself).",
+)
+@click.option("--json", "as_json", is_flag=True, help="Raw JSON output.")
+@click.pass_context
+def invite_cmd(
+    ctx: click.Context,
+    slug: str,
+    email: str,
+    full_name: str | None,
+    plan_code: str | None,
+    send_email: bool,
+    as_json: bool,
+) -> None:
+    """POST /admin/products/{slug}/invites — approve one prospect.
+
+    On accept they get their OWN tenant and their trial starts. This is the
+    only way in while the product runs invite-only
+    (`--settings '{"features":{"invite_only":true}}'`).
+
+    Defaults to NOT emailing: the link is printed for you to send yourself,
+    which also works when the platform's outbound mail is restricted.
+    """
+    from plynth_cli.cli import print_output
+
+    body: dict[str, Any] = {"email": email, "send_email": send_email}
+    if full_name is not None:
+        body["full_name"] = full_name
+    if plan_code is not None:
+        body["plan_code"] = plan_code
+
+    client = get_client(ctx.obj)
+    data = client.post(
+        f"{API_PREFIX}/admin/products/{slug}/invites", json_body=body, as_platform_admin=True
+    )
+    print_output(data, as_json=as_json, columns=["email", "kind", "expires_at", "link", "id"])
+    if not as_json and not send_email and isinstance(data, dict) and data.get("link"):
+        click.echo(f"\nSend this link to {email}:\n  {data['link']}")
+
+
+@group.command("invites")
+@click.argument("slug")
+@click.option(
+    "--status",
+    "status_filter",
+    type=click.Choice(["pending", "accepted", "revoked", "expired"], case_sensitive=False),
+    default=None,
+    help="Filter by derived status.",
+)
+@click.option("--json", "as_json", is_flag=True, help="Raw JSON output.")
+@click.pass_context
+def invites_cmd(
+    ctx: click.Context, slug: str, status_filter: str | None, as_json: bool
+) -> None:
+    """GET /admin/products/{slug}/invites — who's invited, who's accepted."""
+    from plynth_cli.cli import print_output
+
+    params = {"status": status_filter.lower()} if status_filter else None
+    client = get_client(ctx.obj)
+    data = client.get(
+        f"{API_PREFIX}/admin/products/{slug}/invites", params=params, as_platform_admin=True
+    )
+    print_output(
+        data,
+        as_json=as_json,
+        columns=["email", "full_name", "status", "plan_code", "created_at", "expires_at"],
+        title=f"Invites — {slug}",
+    )

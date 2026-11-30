@@ -199,6 +199,26 @@ class Invite(TypedDict, total=False):
     link: str | None
 
 
+class InviteListItem(TypedDict, total=False):
+    """One row of ``GET /admin/products/{slug}/invites``.
+
+    The cohort view for an invite-only product: ``status`` is derived
+    server-side (``pending`` | ``accepted`` | ``revoked`` | ``expired``), and
+    ``pending`` is who was approved but has not signed up yet. The token is
+    never returned — only its SHA-256 is stored.
+    """
+
+    id: str
+    email: str
+    full_name: str | None
+    kind: str
+    plan_code: str | None
+    status: str
+    created_at: str
+    expires_at: str
+    accepted_at: str | None
+
+
 class InvitePreview(TypedDict, total=False):
     """What an invitee is shown before accepting — no credential required."""
 

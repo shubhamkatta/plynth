@@ -122,3 +122,51 @@ def test_accept_returns_a_token_pair_so_there_is_no_second_login() -> None:
     assert "authorization" not in route.calls.last.request.headers
     # Idempotent: a double-submitted accept form must not create two accounts.
     assert "idempotency-key" in route.calls.last.request.headers
+
+
+LISTING = [
+    {
+        "id": "22222222-2222-2222-2222-222222222222",
+        "email": "pending@example.test",
+        "full_name": "Pat Pending",
+        "kind": "new_tenant",
+        "plan_code": "practice",
+        "status": "pending",
+        "created_at": "2026-11-30T10:00:00Z",
+        "expires_at": "2099-01-01T00:00:00Z",
+        "accepted_at": None,
+    }
+]
+
+
+def test_list_invites_uses_the_admin_token_and_omits_an_empty_filter() -> None:
+    """The cohort view is platform-admin, like the create it pairs with.
+
+    With no filter the query string must be absent rather than `status=None`,
+    which the API would reject against its status pattern.
+    """
+    with respx.mock(base_url="https://api.test") as mock:
+        route = mock.get("/api/v1/admin/products/acme-practice/invites").mock(
+            return_value=httpx.Response(200, json=LISTING)
+        )
+        with PlynthClient(base_url="https://api.test", admin_token="admin-secret") as c:
+            out = c.products.list_invites("acme-practice")
+
+    assert [row["status"] for row in out] == ["pending"]
+    req = route.calls.last.request
+    assert req.headers["x-platform-admin-token"] == "admin-secret"
+    assert "authorization" not in req.headers
+    assert req.url.params.get("status") is None
+    # Read-only: a listing must never be sent as a mutation.
+    assert req.method == "GET"
+
+
+def test_list_invites_passes_the_status_filter_through() -> None:
+    with respx.mock(base_url="https://api.test") as mock:
+        route = mock.get("/api/v1/admin/products/acme-practice/invites").mock(
+            return_value=httpx.Response(200, json=LISTING)
+        )
+        with PlynthClient(base_url="https://api.test", admin_token="admin-secret") as c:
+            c.products.list_invites("acme-practice", status="pending")
+
+    assert route.calls.last.request.url.params["status"] == "pending"

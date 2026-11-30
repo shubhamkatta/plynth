@@ -108,6 +108,55 @@ describe("invites", () => {
     expect((seen[0]?.body as { send_email: boolean }).send_email).toBe(false);
   });
 
+  it("lists a product's invites over the admin token, with no status param", async () => {
+    const listing = [
+      {
+        id: "22222222-2222-2222-2222-222222222222",
+        email: "pending@example.test",
+        full_name: "Pat Pending",
+        kind: "new_tenant",
+        plan_code: "practice",
+        status: "pending",
+        created_at: "2026-11-30T10:00:00Z",
+        expires_at: "2099-01-01T00:00:00Z",
+        accepted_at: null,
+      },
+    ];
+    const { seen, fetchMock } = capture(listing);
+    const c = new PlynthClient({
+      baseUrl: "https://api.test",
+      adminToken: "admin-secret",
+      fetch: fetchMock as unknown as typeof fetch,
+    });
+
+    const out = await c.products.listInvites("acme-practice");
+
+    expect(out.map((row) => row.status)).toEqual(["pending"]);
+    // No filter → no query string at all. `?status=undefined` would fail the
+    // API's status pattern.
+    expect(seen[0]?.url).toBe(
+      "https://api.test/api/v1/admin/products/acme-practice/invites"
+    );
+    expect(seen[0]?.headers["x-platform-admin-token"]).toBe("admin-secret");
+    expect(seen[0]?.headers["authorization"]).toBeUndefined();
+    expect(seen[0]?.body).toBeUndefined();
+  });
+
+  it("passes the status filter through as a query param", async () => {
+    const { seen, fetchMock } = capture([]);
+    const c = new PlynthClient({
+      baseUrl: "https://api.test",
+      adminToken: "admin-secret",
+      fetch: fetchMock as unknown as typeof fetch,
+    });
+
+    await c.products.listInvites("acme-practice", { status: "pending" });
+
+    expect(seen[0]?.url).toBe(
+      "https://api.test/api/v1/admin/products/acme-practice/invites?status=pending"
+    );
+  });
+
   it("previews an invite with no authentication", async () => {
     const preview = {
       email: "new@example.test",

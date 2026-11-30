@@ -30,6 +30,7 @@ from plynth_sdk.types import (
     Invite,
     InviteAcceptRequest,
     InviteCreateRequest,
+    InviteListItem,
     InvitePreview,
     InviteTokenRequest,
     InviteUserRequest,
@@ -286,6 +287,24 @@ class ProductsResource(_Base):
                 json_body=dict(req),
                 as_platform_admin=True,
                 idempotent=True,
+            )
+        )
+
+    async def list_invites(
+        self, slug: str, *, status: str | None = None
+    ) -> List[InviteListItem]:
+        """Every invite for a product, newest first, each with a derived status.
+
+        How an invite-only product is run: ``status="pending"`` lists the
+        people who were approved but have not signed up yet. Read-only, and
+        the token is never returned.
+        """
+        return await self._c.request(
+            RequestSpec(
+                "GET",
+                f"/api/v1/admin/products/{slug}/invites",
+                params={"status": status} if status else None,
+                as_platform_admin=True,
             )
         )
 

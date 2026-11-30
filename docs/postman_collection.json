@@ -1035,6 +1035,44 @@
           }
         },
         {
+          "name": "List invites (platform admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Platform-Admin-Token",
+                "value": "{{platformAdminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/products/{{productSlug}}/invites?status=pending",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "products",
+                "{{productSlug}}",
+                "invites"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "pending",
+                  "description": "Optional: pending | accepted | revoked | expired. Omit for the whole cohort.",
+                  "disabled": false
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "The cohort view for an invite-only product (Product.settings.features.invite_only). One row per invite, newest first, each with a derived status. The token is never returned."
+          }
+        },
+        {
           "name": "Preview invite (public)",
           "request": {
             "method": "POST",

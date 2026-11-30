@@ -16,6 +16,7 @@ Companion documents (focused references — cross-linked throughout):
 - `docs/credits.md` — ledger model
 - `docs/deployment.md` — production checklist
 - `docs/deploy-digitalocean.md` — cheapest-prod runbook ($6 droplet + Caddy + B2 backups) on `api.example.com`
+- `infra/aws/README.md` — the OpenTofu/Terraform stack for an EC2 + shared-RDS deploy, with its ECR/OIDC deploy pipeline
 - `docs/hosting-and-integration.md` — hosting tiers + platform-owner-facing integration patterns
 - `docs/postman_collection.json` — runnable API collection
 
@@ -48,7 +49,7 @@ hierarchy. The `type` marker is purely UX signalling for product clients.
 | Database | PostgreSQL 16 | JSONB, partial indexes, optional RLS |
 | Cache / queue | Redis 7 | arq, rate-limit, slug cache, idempotency |
 | Background jobs | arq | Redis-native, ~10× lighter than Celery |
-| Migrations | Alembic | The standard |
+| Migrations | Idempotent `scripts/migrate.py` runner | One ordered list of idempotent statements; rerunning the file IS the deploy command, and it bootstraps an empty database. Alembic is a dependency and `migrations/` is scaffolded, but **nothing is adopted there yet** — `migrations/versions/` is empty, so an `alembic revision` would never run on deploy |
 | Auth | PyJWT + Argon2id | OWASP-recommended |
 | Validation | Pydantic v2 | Fastest pure-Python validator |
 | Billing | Stripe (pluggable) | Provider interface, mock for dev |
@@ -73,7 +74,7 @@ hierarchy. The `type` marker is purely UX signalling for product clients.
                                  │
                                  ▼
    ┌─────────────────────────────────────────────────────────┐
-   │   Droplet / VPS   · gunicorn/uvicorn · FastAPI app      │
+   │   VM / VPS / EC2  · gunicorn/uvicorn · FastAPI app      │
    │                                                         │
    │   middleware ─→ deps ─→ routers ─→ services ─→ repos    │
    │       │           │         │           │         │     │
@@ -1217,7 +1218,7 @@ become server-only on the next list / runtime fetch.
 #### Operator playbook
 
 ```bash
-# 1. One-time on a new droplet: generate + persist the master key.
+# 1. One-time on a new host: generate + persist the master key.
 NEW_KEY=$(python -c "import os, base64; print(base64.urlsafe_b64encode(os.urandom(32)).rstrip(b'=').decode())")
 echo "ENV_ENCRYPTION_KEY=$NEW_KEY" >> /opt/platform/.env
 docker compose ... up -d --force-recreate api worker
@@ -1542,7 +1543,7 @@ for the consent URL.
 | Multi-tenancy / act-as behavior | § 3.4, § 4.5 | `docs/multi-tenancy.md` |
 | Billing state machine | § 3.4, § 4.6 | `docs/billing.md` |
 | Credits semantics | § 3.4, § 4.6 | `docs/credits.md` |
-| Deployment recipe / stack | § 2, § 3.1 | `docs/deploy-digitalocean.md`, `docs/deployment.md` |
+| Deployment recipe / stack | § 2, § 3.1 | `docs/deploy-digitalocean.md`, `docs/deployment.md`, `infra/aws/README.md` |
 
 **Workflow:**
 1. **Read** this doc before designing the change.

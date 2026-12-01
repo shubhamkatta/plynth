@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # ---------- base ----------
-FROM python:3.12-slim AS base
+FROM python:3.15-slim AS base
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
@@ -25,7 +25,7 @@ RUN pip install --upgrade pip hatchling \
     "pyotp>=2.9" "boto3>=1.34"
 
 # ---------- runtime ----------
-FROM python:3.12-slim AS runtime
+FROM python:3.15-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH=/usr/local/bin:$PATH

@@ -41,8 +41,10 @@ COPY --chown=app:app . /app
 
 USER app
 EXPOSE 8000
-HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
-    CMD curl -fsS http://localhost:8000/health || exit 1
+# /ready runs a real DB query + Redis ping (each with a deadline). /health only
+# proves the event loop turns: it kept passing while every login hung.
+HEALTHCHECK --interval=30s --timeout=8s --retries=3 --start-period=30s \
+    CMD curl -fsS -m 7 http://localhost:8000/ready || exit 1
 
 CMD ["gunicorn", "app.main:app", \
      "-k", "uvicorn.workers.UvicornWorker", \

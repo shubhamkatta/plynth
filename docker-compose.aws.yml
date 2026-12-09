@@ -57,8 +57,21 @@ services:
       - "-"
     expose: ["8000"]                      # internal only; Caddy reaches api:8000
     mem_limit: 640m
+    labels: [autoheal=true]
     depends_on:
       redis: { condition: service_healthy }
+
+  # Docker only MARKS a container unhealthy; it never restarts it. This does,
+  # for containers labelled autoheal=true, so a wedged API recovers in minutes
+  # instead of staying down until someone notices.
+  autoheal:
+    image: willfarrell/autoheal:1.2.0
+    restart: unless-stopped
+    environment:
+      AUTOHEAL_CONTAINER_LABEL: autoheal
+      AUTOHEAL_INTERVAL: "30"
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+    mem_limit: 32m
 
   worker:
     <<: *app

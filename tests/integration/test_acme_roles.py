@@ -198,8 +198,8 @@ async def test_admin_and_owner_can_manage_staff() -> None:
 
 
 CLINIC_ADMIN = {
-    "settings:manage", "staff:manage", "subscriptions:read", "subscriptions:change",
-    "payment:read", "payment:manage", "availability:read", "availability:manage",
+    "settings:manage", "staff:manage", "users:write", "subscriptions:read",
+    "subscriptions:change", "payment:read", "payment:manage", "availability:read", "availability:manage",
     "client:read", "client:create", "client:update", "dashboard:read",
     "analytics:read", "digest:read", "alert:read",
 }
@@ -222,6 +222,15 @@ async def test_clinic_admin_cannot_touch_special_category_data() -> None:
                  "session:read", "session:update", "session:create", "*:*"}
     assert codes & forbidden == set()
     assert not any(c.startswith("note:") or c.startswith("gdpr:") for c in codes)
+
+
+@pytest.mark.asyncio
+async def test_clinic_admin_can_invite_but_holds_no_wider_user_or_role_power() -> None:
+    """T-015: office managers invite staff (users:write) — nothing broader."""
+    product = await _seed_acme_roles()
+    codes = await _role_perm_codes(product.id, "clinic_admin")
+    assert "users:write" in codes
+    assert codes & {"roles:write", "tenants:write", "credits:grant", "users:activate"} == set()
 
 
 @pytest.mark.asyncio

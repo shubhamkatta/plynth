@@ -173,6 +173,10 @@ PRODUCT_SYSTEM_ROLES: dict[str, dict[str, list[str]]] = {
         # it) although a client list is itself sensitive.
         "clinic_admin": [
             "settings:manage", "staff:manage",
+            # Invite therapists / staff into the tenant. Closes the gap where
+            # staff:manage let an office manager create a Practitioner record
+            # but not the login behind it. No clinical visibility.
+            "users:write",
             "subscriptions:read", "subscriptions:change",
             "payment:read", "payment:manage",
             "availability:read", "availability:manage",

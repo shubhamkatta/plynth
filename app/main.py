@@ -1,10 +1,12 @@
 """FastAPI application factory."""
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app.api import pages
@@ -64,11 +66,22 @@ def create_app() -> FastAPI:
         return {"status": "ok"}
 
     @app.get("/ready", tags=["meta"])
-    async def ready() -> dict[str, str]:
-        async with engine.connect() as conn:
-            await conn.execute(text("SELECT 1"))
-        await get_redis().ping()
-        return {"status": "ready"}
+    async def ready() -> JSONResponse:
+        """Can this process do real work? A DB query and a Redis ping, each
+        with a deadline, so a wedged pool answers 503 quickly instead of
+        hanging. The container health check calls this (``/health`` only
+        proves the event loop turns; it kept passing while logins hung)."""
+
+        async def db() -> None:
+            async with engine.connect() as conn:
+                await conn.execute(text("SELECT 1"))
+
+        try:
+            await asyncio.wait_for(db(), timeout=3)
+            await asyncio.wait_for(get_redis().ping(), timeout=3)
+        except Exception:
+            return JSONResponse({"status": "unavailable"}, status_code=503)
+        return JSONResponse({"status": "ready"})
 
     app.include_router(api_router, prefix=settings.api_prefix)
     app.include_router(pages.router)

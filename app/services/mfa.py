@@ -15,7 +15,8 @@ import pyotp
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import Conflict, RateLimited, Unauthorized, ValidationFailed
+from app.core.config import settings
+from app.core.exceptions import AppError, Conflict, RateLimited, Unauthorized, ValidationFailed
 from app.core.redis import get_redis
 from app.core.security import decode_token, issue_token
 from app.core.tenant import bypass_product, bypass_tenant
@@ -26,6 +27,13 @@ from app.services import audit
 from app.services import auth as auth_svc
 
 log = structlog.get_logger("mfa")
+
+
+class MfaEmailUnavailable(AppError):
+    """Email-OTP MFA cannot be used right now. Typed so a client can act on it
+    (offer the authenticator app / support) instead of showing a bare 5xx."""
+    status_code = 503
+    code = "mfa_email_unavailable"
 
 MFA_OTP_KEY = "mfa:otp:{user_id}"
 MFA_OTP_TTL = 300
@@ -57,6 +65,11 @@ async def setup_email(db: AsyncSession, *, user: User) -> None:
     MFA is NOT enabled until ``confirm_setup`` is called."""
     if user.mfa_method:
         raise Conflict("MFA is already enabled; disable it first")
+    if settings.email_provider == "ses" and settings.ses_sandbox:
+        raise MfaEmailUnavailable(
+            "email codes are not available yet — use an authenticator app",
+            details={"reason": "ses_sandbox", "fallback": "totp"},
+        )
     await _send_otp(user)
     await audit.record(
         db, action="user.mfa_email_setup", actor_user_id=user.id,
@@ -209,11 +222,22 @@ async def _send_otp(user: User) -> None:
     code_hash = sha256(code.encode()).hexdigest()
     await redis.set(key, code_hash, ex=MFA_OTP_TTL)
 
-    await notifications.send_email(
-        to=user.email,
-        template="mfa_otp",
-        context={"code": code, "expires_minutes": MFA_OTP_TTL // 60},
-    )
+    try:
+        await notifications.send_email(
+            to=user.email,
+            template="mfa_otp",
+            context={"code": code, "expires_minutes": MFA_OTP_TTL // 60},
+        )
+    except notifications.EmailDeliveryFailed as exc:
+        # No code reached the user: drop it (so the cooldown does not block a
+        # retry) and say so, rather than claiming "code sent" or 5xx-ing.
+        await redis.delete(key)
+        log.warning("mfa.otp_undeliverable", user_id=str(user.id), reason=exc.code)
+        raise MfaEmailUnavailable(
+            "we could not send a code to your email — use your authenticator "
+            "app or contact support",
+            details={"reason": exc.code, "fallback": "totp"},
+        ) from exc
 
 
 async def _verify_otp(user: User, code: str) -> None:

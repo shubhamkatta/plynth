@@ -131,6 +131,10 @@ class Settings(BaseSettings):
     # access. Empty = omit the parameter entirely; naming a set that does not
     # exist makes SES reject the send, so this stays opt-in.
     ses_configuration_set: str = ""
+    #: True while the SES account is still in the sandbox (only verified
+    #: addresses receive mail). Email-OTP MFA enrolment is refused meanwhile:
+    #: a user enrolled with an address SES cannot reach would be locked out.
+    ses_sandbox: bool = False
     aws_region: str = "ap-south-1"
     aws_access_key_id: str = ""
     aws_secret_access_key: str = ""

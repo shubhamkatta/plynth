@@ -12,7 +12,7 @@ End result: `https://api.example.com` is live and every product hits it.
 Migration to AWS later is a `pg_dump | ssh` + DNS flip (covered
 in § 14).
 
-> Architecture / contracts: `docs/ARCHITECTURE.md`.
+> Architecture / contracts: `docs/architecture.md`.
 
 Total time the first time: **~90 minutes**. Total cost: **~$8/mo all-in**.
 

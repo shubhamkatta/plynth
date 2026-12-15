@@ -24,4 +24,4 @@ UI change, or new product hook if you can.)
 ## Additional context
 
 (Links to discussions, prior art in other projects, screenshots, mockups,
-relevant sections of `docs/ARCHITECTURE.md`, etc.)
+relevant sections of `docs/architecture.md`, etc.)

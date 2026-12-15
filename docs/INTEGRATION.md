@@ -3,7 +3,7 @@
 > **Share this document with the team / Claude Code session integrating
 > a product against the platform.** It's self-contained: an LLM reading
 > only this file can build a correct client. If anything here drifts
-> from the implementation, the **`docs/ARCHITECTURE.md` source-of-truth
+> from the implementation, the **`docs/architecture.md` source-of-truth
 > contract** governs — see § 13 "If you find a discrepancy".
 
 Audience: a developer (or AI assistant) building a **product** — web,
@@ -11,7 +11,7 @@ Electron, mobile, CLI, or that product's backend — that talks to this
 platform over HTTPS. You do **not** need read access to the platform
 codebase to integrate.
 
-Related: `docs/ARCHITECTURE.md` (full HLD/LLD, platform-owner-facing) ·
+Related: `docs/architecture.md` (full HLD/LLD, platform-owner-facing) ·
 `docs/postman_collection.json` (runnable requests).
 
 ---
@@ -348,7 +348,7 @@ For an offline-capable client (Electron typically):
 ## 8. Webhooks (only if your product runs its own backend)
 
 The platform itself **does not push events back to your product yet**
-(outbound webhooks are designed in `docs/ARCHITECTURE.md` § 6.2.6 for
+(outbound webhooks are designed in `docs/architecture.md` § 6.2.6 for
 the Jobs API but not generally implemented for billing events).
 
 Today's options if you need to react to billing events:
@@ -651,7 +651,7 @@ for (const [k, v] of Object.entries(env)) {
 - Audit log row on every set/get/revoke (forensics).
 - Rate limiting on `GET /env` (same as the rest of `/api/v1/*`).
 
-Spec: `docs/ARCHITECTURE.md` § 6.4.
+Spec: `docs/architecture.md` § 6.4.
 
 ### 9.4 Components — feature gating per user
 
@@ -769,7 +769,7 @@ DELETE /api/v1/admin/products/{slug}/components/tenants/{tenant_id}/voice-overla
 - Inactive components (`is_active=false` server-side) are uniformly
   hidden from `/me.components` and `/components`. Don't rely on a
   client-side filter.
-- Source-of-truth for the contract is `docs/ARCHITECTURE.md` § 6.5.
+- Source-of-truth for the contract is `docs/architecture.md` § 6.5.
 
 ### 9.5 Server-side Google OAuth exchange
 
@@ -881,7 +881,7 @@ google_status` only. **Never** the `code`, `code_verifier`, the
 This is a reversible vault/config operation, not a code change —
 revert by re-PUT-ing the secrets if any error spike appears.
 
-Spec: `docs/ARCHITECTURE.md` § 6.6.
+Spec: `docs/architecture.md` § 6.6.
 
 ---
 
@@ -903,7 +903,7 @@ Spec: `docs/ARCHITECTURE.md` § 6.6.
 ## 11. Future capabilities (designed, not yet implemented)
 
 When you see these in the platform changelog, the contracts are
-already specified in `docs/ARCHITECTURE.md`:
+already specified in `docs/architecture.md`:
 
 - **Jobs API** (`POST /api/v1/jobs`, polling + SSE stream, type-registered
   handlers, optional outbound webhooks on completion) — spec in § 6.2.
@@ -976,7 +976,7 @@ request with the platform owner — don't shim it in the client.
 **Storing user data**: if it's per-user product data (documents,
 preferences, project state), the platform's **Storage API** (designed
 but not yet implemented; see § 6.3 of the platform's
-`docs/ARCHITECTURE.md`) will own it. Build local persistence behind an
+`docs/architecture.md`) will own it. Build local persistence behind an
 interface so we can swap to the platform Storage API when it ships.
 
 **Long-running work** (transcription, export, ML, bulk import, sync):
@@ -994,7 +994,7 @@ If the behaviour you observe differs from this document, the
 implementation might have moved without the doc keeping up. Report
 back to the platform owner with: the request (headers + body),
 response (status + body), and which section of this doc it disagrees
-with. The platform's `docs/ARCHITECTURE.md` § 8 forces both code and
+with. The platform's `docs/architecture.md` § 8 forces both code and
 docs to ship in the same PR — discrepancies are bugs.
 
 The platform OpenAPI at `<BASE_URL>/docs` is generated from code and

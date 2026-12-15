@@ -131,4 +131,4 @@ examples/nextjs-starter/
 - `docs/INTEGRATION.md` in the repo root — the authoritative
   product-facing API contract (auth flow, headers, error envelope,
   refresh, full endpoint catalogue).
-- `docs/ARCHITECTURE.md` — platform-side source of truth.
+- `docs/architecture.md` — platform-side source of truth.

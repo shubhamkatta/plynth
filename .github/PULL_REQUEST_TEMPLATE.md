@@ -18,12 +18,12 @@ Keep the PR focused: one logical change per PR makes review easier.
 
 ## Doc-as-source-of-truth contract
 
-`docs/ARCHITECTURE.md` is the source of truth for this codebase. Any
+`docs/architecture.md` is the source of truth for this codebase. Any
 change to a contract (new route, new column, new permission code, new
 config key, new job type, new storage collection, new flow step) MUST
 update the doc in the same PR.
 
-- [ ] `docs/ARCHITECTURE.md` updated if any contract changed — OR this PR
+- [ ] `docs/architecture.md` updated if any contract changed — OR this PR
       touches no contracts.
 - [ ] Focused doc named in the `ARCHITECTURE.md` § 8 touchpoint table also
       updated where applicable.

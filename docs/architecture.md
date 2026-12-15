@@ -867,7 +867,7 @@ arq workers execute it via type-registered handlers, the UI polls (or
 streams) for status.
 
 **Status:** designed below; implementer must match this contract.
-Tracking: open a task `Implement Jobs API per docs/ARCHITECTURE.md § 6.2`.
+Tracking: open a task `Implement Jobs API per docs/architecture.md § 6.2`.
 
 #### 6.2.1 Data model (target)
 

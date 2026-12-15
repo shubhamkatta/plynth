@@ -114,7 +114,7 @@ backend scaffold with a reference Electron admin client.
   the documented REST API with strict CSP, `contextIsolation: true`,
   `nodeIntegration: false`, `sandbox: true`, and tokens stored via
   `keytar`.
-- **Comprehensive documentation** — `docs/ARCHITECTURE.md` (HLD + LLD
+- **Comprehensive documentation** — `docs/architecture.md` (HLD + LLD
   + Electron API contracts) as source of truth, plus focused docs:
   `INTEGRATION.md`, `multi-product.md`, `multi-tenancy.md`, `rbac.md`,
   `billing.md`, `credits.md`, and deploy guides

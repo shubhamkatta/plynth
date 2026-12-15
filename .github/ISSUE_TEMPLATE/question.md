@@ -21,7 +21,7 @@ assignees: ''
 ## Relevant docs you've read
 
 - [ ] `README.md`
-- [ ] `docs/ARCHITECTURE.md`
+- [ ] `docs/architecture.md`
 - [ ] `docs/INTEGRATION.md`
 - [ ] `CLAUDE.md`
 - [ ] Other:

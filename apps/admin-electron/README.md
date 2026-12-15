@@ -148,7 +148,7 @@ Per the **doc-as-source-of-truth** rule in
 3. Add the namespace to `BridgeApi` in `shared/types.ts` and surface it
    in `preload/index.ts`.
 4. Build the feature folder under `renderer/features/<section>/`.
-5. Update [`../../docs/ARCHITECTURE.md`](../../docs/ARCHITECTURE.md) §
+5. Update [`../../docs/architecture.md`](../../docs/architecture.md) §
    "Electron admin client" with the new endpoints consumed.
 
 ## Known gaps

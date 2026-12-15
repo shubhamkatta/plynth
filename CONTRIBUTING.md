@@ -9,7 +9,7 @@ layer for every new SaaS idea.
 First-time contributors are very welcome. Meaningful contributions span:
 
 - **New features** — new vertical slices, new platform capabilities.
-- **Docs** — clarifying `docs/ARCHITECTURE.md`, runbooks, integration guides.
+- **Docs** — clarifying `docs/architecture.md`, runbooks, integration guides.
 - **Tests** — closing coverage gaps, especially cross-product / cross-tenant
   isolation tests.
 - **Bug fixes** — including the boring ones.
@@ -87,7 +87,7 @@ See `apps/admin-electron/README.md` for the IPC + bridge wiring rules.
 - `app/` — the FastAPI service. Layers flow downward:
   `api → services → repositories → models`. Routers are dumb adapters;
   business logic lives in services.
-- `docs/` — **source of truth**. Start at `docs/ARCHITECTURE.md` (HLD +
+- `docs/` — **source of truth**. Start at `docs/architecture.md` (HLD +
   LLD + every contract). Focused docs (`multi-tenant.md`,
   `multi-product.md`, `billing.md`, etc.) cross-link from there.
 - `tests/` — pytest suite. Integration tests use a real Postgres via the
@@ -100,13 +100,13 @@ See `apps/admin-electron/README.md` for the IPC + bridge wiring rules.
   by default.
 
 If you only read one file before starting work, read
-`docs/ARCHITECTURE.md`.
+`docs/architecture.md`.
 
 ## Doc-as-source-of-truth contract
 
 This is non-negotiable and copied verbatim from the in-repo `CLAUDE.md`:
 
-> **`docs/ARCHITECTURE.md` is the source of truth** for this codebase. It
+> **`docs/architecture.md` is the source of truth** for this codebase. It
 > contains HLD + LLD + every documented contract: data model, service
 > boundaries, route catalogue, RBAC codes, configuration matrix, and the
 > designed-but-not-yet-implemented **Jobs API** (§ 6.2) + **Storage API**
@@ -114,29 +114,29 @@ This is non-negotiable and copied verbatim from the in-repo `CLAUDE.md`:
 >
 > **Workflow for every task in this repo:**
 >
-> 1. **Read** the relevant section of `docs/ARCHITECTURE.md` (and any
+> 1. **Read** the relevant section of `docs/architecture.md` (and any
 >    focused doc it cross-links) **before** designing the change.
 > 2. **Implement** the change.
 > 3. **Update the docs in the same commit** if your change touches any
 >    contract. Use the touchpoint table in
->    `docs/ARCHITECTURE.md` § 8 — every code change that lands on a row
+>    `docs/architecture.md` § 8 — every code change that lands on a row
 >    in that table edits both `ARCHITECTURE.md` AND the focused doc named
 >    there.
 > 4. **Tests** must pass before merging.
 >
 > If a contract changes (new column, new route, new permission code, new
 > config key, new job type, new storage collection, new flow step):
-> - Update `docs/ARCHITECTURE.md` first → confirm the design.
+> - Update `docs/architecture.md` first → confirm the design.
 > - Implement to match.
 > - Never ship code that diverges from the doc silently.
 >
 > If you implement a designed-but-not-implemented section (Jobs / Storage),
 > mark it **"implemented"** at the top of that section in
-> `docs/ARCHITECTURE.md` with a link to the PR.
+> `docs/architecture.md` with a link to the PR.
 
 In short: **every PR that touches a contract — a route, a column, a
 permission, a config key, a job type, a storage collection, a flow step —
-updates `docs/ARCHITECTURE.md` in the same commit.** A reviewer who
+updates `docs/architecture.md` in the same commit.** A reviewer who
 spots code that diverges from the docs will block the PR.
 
 ## Branching & commits
@@ -193,7 +193,7 @@ Before you click "Create pull request", confirm:
       `diff` payload.
 - [ ] At least one cross-product / cross-tenant isolation test exists for
       any new surface.
-- [ ] `docs/ARCHITECTURE.md` is updated if any contract changed (route,
+- [ ] `docs/architecture.md` is updated if any contract changed (route,
       column, permission, config key, job type, storage collection, flow
       step).
 - [ ] PR description explains the change and links any related issue.

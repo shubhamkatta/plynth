@@ -140,3 +140,20 @@ async def test_a_tenant_caller_cannot_use_the_product_audit_route(
     tok = await register_tenant(client, slug="auditpa", email="owner@auditpa.example.com")
     r = await client.get("/api/v1/admin/products/producta/audit", headers=auth(tok))
     assert r.status_code in (401, 403)
+
+
+@pytest.mark.asyncio
+async def test_a_product_settings_change_is_audited(client: AsyncClient) -> None:
+    """Flipping a product flag (e.g. `features.invite_only`) opens or closes
+    signup for everyone; it must leave a trail of what changed."""
+    r = await client.patch(
+        "/api/v1/admin/products/producta",
+        json={"settings": {"features": {"invite_only": False}}}, headers=ADMIN,
+    )
+    assert r.status_code == 200, r.text
+    rows = await _audit_rows("product.update")
+    assert len(rows) == 1
+    assert rows[0].tenant_id is None
+    assert rows[0].product_id == product_id("producta")
+    assert rows[0].diff["fields"] == ["settings"]
+    assert rows[0].diff["settings_patch"] == {"features": {"invite_only": False}}

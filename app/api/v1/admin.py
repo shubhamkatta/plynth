@@ -18,10 +18,10 @@ from app.schemas.audit import AuditLogEntry
 from app.schemas.common import Page
 from app.schemas.invite import InviteListItem, InviteResponse, ProspectInviteCreate
 from app.schemas.product import ProductCreate, ProductResponse, ProductUpdate
+from app.services import audit, rbac
 from app.services import invite as invite_svc
 from app.services import plan as plan_svc
 from app.services import product as product_svc
-from app.services import rbac
 
 router = APIRouter(dependencies=[Depends(require_platform_admin)])
 
@@ -149,12 +149,19 @@ async def update_product(
         changes = payload.model_dump(exclude_unset=True)
         if not changes:
             raise ValidationFailed("no fields to update")
+        # Record WHAT changed (field names plus the settings patch, never the
+        # whole row) so a flag flip such as `features.invite_only` is traceable.
+        audit_diff = {"fields": sorted(changes), "settings_patch": changes.get("settings")}
 
         if "settings" in changes and changes["settings"] is not None:
             product.settings = _deep_merge(product.settings or {}, changes.pop("settings"))
         for k, v in changes.items():
             setattr(product, k, v)
         await db.flush()
+        await audit.record(
+            db, action="product.update", resource_type="product",
+            resource_id=product.id, product_id=product.id, diff=audit_diff,
+        )
 
     # Status changes invalidate the slug→id cache (resolver checks status).
     await product_svc.invalidate_slug_cache(product.slug)

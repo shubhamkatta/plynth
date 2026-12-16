@@ -543,6 +543,34 @@ def _mfa_otp(ctx: Mapping[str, Any]) -> RenderedEmail:
     )
 
 
+def _signup_verification(ctx: Mapping[str, Any]) -> RenderedEmail:
+    code = _esc(ctx.get("code") or "")
+    minutes = ctx.get("expires_minutes") or 10
+    brand = ctx.get("brand_name") or settings.brand_name or "Acme"
+
+    text = (
+        f"Your {_esc(brand)} verification code is {code}\n\n"
+        f"Enter it to finish creating your account. It expires in {minutes} minutes.\n\n"
+        "If you didn't sign up, you can ignore this email.\n"
+    )
+    html = _layout(
+        preheader=f"Your code is {code} — it expires in {minutes} minutes.",
+        heading="Confirm your email",
+        body_html=(
+            _p("Enter this code to finish creating your account:")
+            + _panel(
+                f'<div style="font-family:{MONO};font-size:34px;font-weight:700;'
+                f'letter-spacing:0.18em;color:{TEXT};text-align:center;" '
+                f'class="mv-text">{code}</div>'
+            )
+            + _p(f"It expires in {minutes} minutes.", muted=True)
+        ),
+        footnote="Didn't sign up? You can safely ignore this email.",
+        **_shell(ctx),
+    )
+    return RenderedEmail(f"Confirm your email for {brand}", text, html)
+
+
 def _payment_reminder(ctx: Mapping[str, Any]) -> RenderedEmail:
     tenant = _esc(ctx.get("tenant") or "your practice")
     currency = _esc(ctx.get("currency") or "INR")
@@ -591,5 +619,6 @@ TEMPLATES: dict[str, Callable[[Mapping[str, Any]], RenderedEmail]] = {
     "onboarding_complete": _onboarding_complete,
     "password_reset": _password_reset,
     "mfa_otp": _mfa_otp,
+    "signup_verification": _signup_verification,
     "payment_reminder": _payment_reminder,
 }

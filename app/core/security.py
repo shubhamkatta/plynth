@@ -18,7 +18,7 @@ from app.core.config import settings
 
 _hasher = PasswordHasher()  # default params are OWASP-recommended
 
-TokenType = Literal["access", "refresh", "mfa"]
+TokenType = Literal["access", "refresh", "mfa", "mfa_enroll", "verify"]
 
 
 # --- passwords ---------------------------------------------------------------
@@ -42,12 +42,19 @@ def needs_rehash(hashed: str) -> bool:
 # --- jwt ---------------------------------------------------------------------
 
 MFA_CHALLENGE_TTL_SECONDS = 300
+#: Time to finish a forced MFA enrolment / signup email verification.
+MFA_ENROLL_TTL_SECONDS = 900
+SIGNUP_VERIFY_TTL_SECONDS = 1800
 
 def _ttl(typ: TokenType) -> int:
     if typ == "access":
         return settings.jwt_access_ttl_seconds
     if typ == "mfa":
         return MFA_CHALLENGE_TTL_SECONDS
+    if typ == "mfa_enroll":
+        return MFA_ENROLL_TTL_SECONDS
+    if typ == "verify":
+        return SIGNUP_VERIFY_TTL_SECONDS
     return settings.jwt_refresh_ttl_seconds
 
 

@@ -215,6 +215,24 @@
         "title": "CancelRequest",
         "type": "object"
       },
+      "CaptchaConfig": {
+        "properties": {
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "site_key": {
+            "title": "Site Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "site_key"
+        ],
+        "title": "CaptchaConfig",
+        "type": "object"
+      },
       "ChangePlanRequest": {
         "properties": {
           "plan_code": {
@@ -734,6 +752,46 @@
           "balance"
         ],
         "title": "CreditWalletResponse",
+        "type": "object"
+      },
+      "EnrollConfirmRequest": {
+        "properties": {
+          "code": {
+            "maxLength": 6,
+            "minLength": 6,
+            "pattern": "^\\d{6}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "enroll_token": {
+            "title": "Enroll Token",
+            "type": "string"
+          },
+          "method": {
+            "pattern": "^(totp|email)$",
+            "title": "Method",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enroll_token",
+          "method",
+          "code"
+        ],
+        "title": "EnrollConfirmRequest",
+        "type": "object"
+      },
+      "EnrollStartRequest": {
+        "properties": {
+          "enroll_token": {
+            "title": "Enroll Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enroll_token"
+        ],
+        "title": "EnrollStartRequest",
         "type": "object"
       },
       "EnvVarDetail": {
@@ -1943,6 +2001,42 @@
         "title": "MfaEmailSetupResponse",
         "type": "object"
       },
+      "MfaEnrollmentRequired": {
+        "description": "Returned by login when the product requires MFA and this user has not\nset it up yet. The client walks the user through\n`POST /auth/mfa/enroll/{totp,email}` then `POST /auth/mfa/enroll/confirm`,\nwhich finishes the login.",
+        "properties": {
+          "enroll_token": {
+            "title": "Enroll Token",
+            "type": "string"
+          },
+          "enroll_token_expires_at": {
+            "format": "date-time",
+            "title": "Enroll Token Expires At",
+            "type": "string"
+          },
+          "methods": {
+            "default": [
+              "totp",
+              "email"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Methods",
+            "type": "array"
+          },
+          "mfa_enroll_required": {
+            "default": true,
+            "title": "Mfa Enroll Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enroll_token",
+          "enroll_token_expires_at"
+        ],
+        "title": "MfaEnrollmentRequired",
+        "type": "object"
+      },
       "MfaStatusResponse": {
         "properties": {
           "mfa_enabled": {
@@ -2795,6 +2889,19 @@
         "title": "RegisterRequest",
         "type": "object"
       },
+      "ResendSignupRequest": {
+        "properties": {
+          "verification_token": {
+            "title": "Verification Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "verification_token"
+        ],
+        "title": "ResendSignupRequest",
+        "type": "object"
+      },
       "ResetPasswordRequest": {
         "properties": {
           "new_password": {
@@ -2960,6 +3067,33 @@
           }
         },
         "title": "RoleUpdate",
+        "type": "object"
+      },
+      "SecurityConfigResponse": {
+        "description": "Public, per-product. Lets a client render the right controls without\nhard-coding which protections a product has switched on.",
+        "properties": {
+          "captcha": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaptchaConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mfa_required": {
+            "default": false,
+            "title": "Mfa Required",
+            "type": "boolean"
+          },
+          "signup_email_verification": {
+            "default": false,
+            "title": "Signup Email Verification",
+            "type": "boolean"
+          }
+        },
+        "title": "SecurityConfigResponse",
         "type": "object"
       },
       "ServiceTokenCreate": {
@@ -3182,6 +3316,36 @@
           "updated_at"
         ],
         "title": "ServiceTokenResponse",
+        "type": "object"
+      },
+      "SignupVerificationRequired": {
+        "description": "Returned by register (and by login for a never-verified account) when\nthe product requires a signup email code. The account is inactive until\n`POST /auth/register/verify` accepts the emailed code.",
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "verification_required": {
+            "default": true,
+            "title": "Verification Required",
+            "type": "boolean"
+          },
+          "verification_token": {
+            "title": "Verification Token",
+            "type": "string"
+          },
+          "verification_token_expires_at": {
+            "format": "date-time",
+            "title": "Verification Token Expires At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "verification_token",
+          "verification_token_expires_at",
+          "email"
+        ],
+        "title": "SignupVerificationRequired",
         "type": "object"
       },
       "StorageCollectionCreateRequest": {
@@ -4205,6 +4369,27 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "VerifySignupRequest": {
+        "properties": {
+          "code": {
+            "maxLength": 6,
+            "minLength": 6,
+            "pattern": "^\\d{6}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "verification_token": {
+            "title": "Verification Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "verification_token",
+          "code"
+        ],
+        "title": "VerifySignupRequest",
         "type": "object"
       },
       "WebhookDeliveryResponse": {
@@ -6887,6 +7072,12 @@
                     },
                     {
                       "$ref": "#/components/schemas/MfaChallengeRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MfaEnrollmentRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SignupVerificationRequired"
                     }
                   ],
                   "title": "Response Login Api V1 Auth Login Post"
@@ -7348,6 +7539,129 @@
         "summary": "Setup Email",
         "tags": [
           "mfa"
+        ]
+      }
+    },
+    "/api/v1/auth/mfa/enroll/confirm": {
+      "post": {
+        "description": "Forced-enrolment step 2: verify the first code, turn MFA on and finish\nthe login.",
+        "operationId": "mfa_enroll_confirm_api_v1_auth_mfa_enroll_confirm_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnrollConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPair"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mfa Enroll Confirm",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/mfa/enroll/email": {
+      "post": {
+        "description": "Forced-enrolment step 1 (emailed code): sends the code.",
+        "operationId": "mfa_enroll_email_api_v1_auth_mfa_enroll_email_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnrollStartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mfa Enroll Email",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/mfa/enroll/totp": {
+      "post": {
+        "description": "Forced-enrolment step 1 (authenticator app): returns the secret and\notpauth URI. Authenticated by the `enroll_token` from login.",
+        "operationId": "mfa_enroll_totp_api_v1_auth_mfa_enroll_totp_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnrollStartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Mfa Enroll Totp Api V1 Auth Mfa Enroll Totp Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mfa Enroll Totp",
+        "tags": [
+          "auth"
         ]
       }
     },
@@ -7826,7 +8140,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TokenPair"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/TokenPair"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SignupVerificationRequired"
+                    }
+                  ],
+                  "title": "Response Register Api V1 Auth Register Post"
                 }
               }
             },
@@ -7886,7 +8208,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TokenPair"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/TokenPair"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SignupVerificationRequired"
+                    }
+                  ],
+                  "title": "Response Register Individual Api V1 Auth Register Individual Post"
                 }
               }
             },
@@ -7904,6 +8234,139 @@
           }
         },
         "summary": "B2C signup \u2014 creates a private tenant of 1",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/register/resend": {
+      "post": {
+        "operationId": "register_resend_api_v1_auth_register_resend_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResendSignupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignupVerificationRequired"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Register Resend",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/register/verify": {
+      "post": {
+        "description": "Finish a signup: accepts the emailed code, activates the account and\nsigns the user in.",
+        "operationId": "register_verify_api_v1_auth_register_verify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifySignupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPair"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Register Verify",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/security-config": {
+      "get": {
+        "description": "Which protections this product has on, so a client renders the right\ncontrols. Public by design; the Turnstile site key is not a secret.",
+        "operationId": "security_config_api_v1_auth_security_config_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Product-Slug",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Product-Slug"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityConfigResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Security Config",
         "tags": [
           "auth"
         ]

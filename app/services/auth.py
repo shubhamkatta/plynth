@@ -118,9 +118,14 @@ async def register(
     password: str,
     full_name: str | None,
     tenant_type: TenantType = TenantType.COMPANY,
+    pending_email_verification: bool = False,
 ) -> tuple[User, Tenant]:
     """Create a new root tenant + its owner user + a trial subscription
-    in the given product."""
+    in the given product.
+
+    `pending_email_verification` creates the user INACTIVE and holds back the
+    welcome mail: the account only comes alive once the signup code is
+    accepted (see `services/signup_verification.py`)."""
     tenant = await tenant_svc.create_tenant(
         db, product_id=product_id, name=tenant_name, slug=tenant_slug, type=tenant_type,
     )
@@ -133,7 +138,7 @@ async def register(
         email=email.lower(),
         password_hash=hash_password(password),
         full_name=full_name,
-        is_active=True,
+        is_active=not pending_email_verification,
         is_verified=False,
     )
     db.add(user)
@@ -152,9 +157,10 @@ async def register(
     )
     # Last, and never fatal: see `_send_welcome_email`. Covers both B2B
     # register and B2C `register_individual`, which routes through here.
-    await _send_welcome_email(
-        db, product_id=product_id, email=email, full_name=full_name
-    )
+    if not pending_email_verification:
+        await _send_welcome_email(
+            db, product_id=product_id, email=email, full_name=full_name
+        )
     return user, tenant
 
 
@@ -181,6 +187,12 @@ async def product_features(db: AsyncSession, product_id: UUID) -> dict[str, Any]
         return {}
     features = (product.settings or {}).get("features") or {}
     return features if isinstance(features, dict) else {}
+
+
+async def feature_enabled(db: AsyncSession, product_id: UUID, name: str) -> bool:
+    """A boolean `Product.settings.features.<name>`; False when unset, so every
+    product that has not opted in behaves exactly as before."""
+    return bool((await product_features(db, product_id)).get(name, False))
 
 
 async def self_signup_allowed(db: AsyncSession, product_id: UUID) -> bool:
@@ -212,6 +224,7 @@ async def register_individual(
     email: str,
     password: str,
     full_name: str | None,
+    pending_email_verification: bool = False,
 ) -> tuple[User, Tenant]:
     """B2C signup. Creates a private tenant-of-1 with `type=individual`
     (the user is the sole owner; same primitives as a B2B register).
@@ -230,6 +243,7 @@ async def register_individual(
                 password=password,
                 full_name=full_name,
                 tenant_type=TenantType.INDIVIDUAL,
+                pending_email_verification=pending_email_verification,
             )
         except Conflict:
             # Slug collision — try again with a fresh one.
@@ -261,7 +275,16 @@ async def verify_credentials(
             stmt = stmt.where(Tenant.slug == tenant_slug)
         user = await db.scalar(stmt)
 
-    if user is None or not user.is_active:
+    # A signup that never entered its emailed code is inactive-and-unverified.
+    # With the password right, hand it back so login can restart verification
+    # (instead of a dead-end "invalid credentials"); wrong password still fails.
+    pending_verification = (
+        user is not None
+        and not user.is_active
+        and not user.is_verified
+        and await feature_enabled(db, product_id, "signup_email_verification")
+    )
+    if user is None or (not user.is_active and not pending_verification):
         log.warning(
             "login.failed", email=email, reason="user_missing_or_inactive",
             ip=ip_address, product_id=str(product_id),

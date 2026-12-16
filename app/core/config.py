@@ -123,7 +123,7 @@ class Settings(BaseSettings):
     # Transactional email. `log` (default) only logs; `ses` sends via Amazon
     # SES. Credentials resolve via the standard AWS chain (instance role / env)
     # unless AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY are set explicitly.
-    email_provider: Literal["log", "ses"] = "log"
+    email_provider: Literal["log", "ses", "smtp"] = "log"
     email_from_address: str = ""
     # SES configuration set to attach to every send. Without one, SES has
     # nowhere to publish bounce/complaint events, so deliverability problems
@@ -135,6 +135,23 @@ class Settings(BaseSettings):
     #: addresses receive mail). Email-OTP MFA enrolment is refused meanwhile:
     #: a user enrolled with an address SES cannot reach would be locked out.
     ses_sandbox: bool = False
+    # `EMAIL_PROVIDER=smtp` sends through any SMTP relay (Google Workspace,
+    # Postmark, ...). Use it when SES is unavailable or still sandboxed.
+    # `email_from_address` is the envelope/From address; `email_from_name`
+    # (optional) is the display name.
+    email_from_name: str = ""
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_starttls: bool = True
+
+    # Cloudflare Turnstile (bot check). The secret verifies tokens server-side;
+    # the site key is public and served to clients by GET /auth/security-config.
+    # Enforcement is per product: `Product.settings.features.captcha`.
+    turnstile_secret_key: str = ""
+    turnstile_site_key: str = ""
+
     aws_region: str = "ap-south-1"
     aws_access_key_id: str = ""
     aws_secret_access_key: str = ""

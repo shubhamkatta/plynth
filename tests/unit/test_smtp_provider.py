@@ -43,7 +43,7 @@ async def test_smtp_send_builds_multipart_and_authenticates(monkeypatch: pytest.
     monkeypatch.setattr(settings, "smtp_username", "hello@example.com")
     monkeypatch.setattr(settings, "smtp_password", "pw")
     monkeypatch.setattr(settings, "email_from_address", "hello@example.com")
-    monkeypatch.setattr(settings, "email_from_name", "Mayva")
+    monkeypatch.setattr(settings, "email_from_name", "Acme")
 
     await notifications.send_email(
         to="a@b.com", template="mfa_otp", context={"code": "123456", "expires_minutes": 5}
@@ -54,7 +54,7 @@ async def test_smtp_send_builds_multipart_and_authenticates(monkeypatch: pytest.
     assert [c[0] for c in smtp.calls] == ["starttls", "login", "send"]
     msg = smtp.calls[-1][1]
     assert msg["To"] == "a@b.com" and "hello@example.com" in msg["From"]
-    assert msg["From"].startswith("Mayva")
+    assert msg["From"].startswith("Acme")
     assert msg.is_multipart()
     assert "123456" in msg.get_body(("plain",)).get_content()
 

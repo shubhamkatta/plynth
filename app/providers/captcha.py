@@ -33,13 +33,20 @@ class CaptchaUnavailable(AppError):
 
 async def verify(token: str | None, *, remote_ip: str | None = None) -> None:
     """Return None when the token is valid; raise otherwise."""
-    if not settings.turnstile_secret_key:
+    from app.services import env_var as env_var_svc
+
+    secret = (
+        await env_var_svc.overlay_platform_vault(
+            {"TURNSTILE_SECRET_KEY": settings.turnstile_secret_key}
+        )
+    )["TURNSTILE_SECRET_KEY"]
+    if not secret:
         # A product switched captcha on without the platform being configured.
         log.error("captcha.secret_missing")
         raise CaptchaUnavailable("captcha is not configured")
     if not token:
         raise CaptchaFailed("complete the captcha and try again")
-    data = {"secret": settings.turnstile_secret_key, "response": token}
+    data = {"secret": secret, "response": token}
     if remote_ip:
         data["remoteip"] = remote_ip
     try:

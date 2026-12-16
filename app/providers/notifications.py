@@ -115,24 +115,9 @@ async def _smtp_config() -> SmtpConfig:
         "SMTP_SSL": str(settings.smtp_ssl),
         "SMTP_STARTTLS": str(settings.smtp_starttls),
     }
-    if settings.smtp_vault_product_slug:
-        from sqlalchemy import select
+    from app.services import env_var as env_var_svc
 
-        from app.core.database import session_scope
-        from app.core.tenant import bypass_product, bypass_tenant
-        from app.models.product import Product
-        from app.services import env_var as env_var_svc
-
-        async with session_scope() as db:
-            with bypass_product(), bypass_tenant():
-                pid = await db.scalar(
-                    select(Product.id).where(Product.slug == settings.smtp_vault_product_slug)
-                )
-            if pid is not None:
-                for key in cfg:
-                    cfg[key] = await env_var_svc.get_value_or_default(
-                        db, product_id=pid, key=key, default=cfg[key]
-                    )
+    cfg = await env_var_svc.overlay_platform_vault(cfg)
 
     def truthy(v: str) -> bool:
         return v.strip().lower() in {"1", "true", "yes", "on"}

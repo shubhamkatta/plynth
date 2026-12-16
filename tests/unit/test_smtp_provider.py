@@ -80,7 +80,7 @@ async def test_smtp_implicit_tls_skips_starttls(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(settings, "smtp_username", "u")
     monkeypatch.setattr(settings, "smtp_password", "p")
     monkeypatch.setattr(settings, "email_from_address", "hello@example.com")
-    monkeypatch.setattr(settings, "smtp_vault_product_slug", "")
+    monkeypatch.setattr(settings, "platform_vault_product_slug", "")
 
     await notifications.send_email(to="a@b.com", template="mfa_otp", context={"code": "1"})
 
@@ -113,7 +113,7 @@ async def test_smtp_credentials_can_come_from_a_product_vault(
                 db, product_id=pid, key=key, value=value,
                 is_secret=key == "SMTP_PASSWORD", actor_user_id=None,
             )
-    monkeypatch.setattr(settings, "smtp_vault_product_slug", "producta")
+    monkeypatch.setattr(settings, "platform_vault_product_slug", "producta")
     monkeypatch.setattr(settings, "smtp_host", "")
     monkeypatch.setattr(settings, "smtp_password", "")
 

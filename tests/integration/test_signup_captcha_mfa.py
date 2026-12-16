@@ -280,3 +280,35 @@ async def test_security_config_reflects_flags(
         on = (await client.get(f"{API}/security-config", headers=product_headers())).json()
     assert on["captcha"] == {"provider": "turnstile", "site_key": "site-key"}
     assert on["mfa_required"] and on["signup_email_verification"]
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_turnstile_secret_can_come_from_the_platform_vault(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sqlalchemy import select
+
+    from app.core.database import session_scope
+    from app.core.tenant import bypass_product, bypass_tenant
+    from app.models.product import Product
+    from app.services import env_var as env_var_svc
+
+    async with session_scope() as db:
+        with bypass_product(), bypass_tenant():
+            pid = await db.scalar(select(Product.id).where(Product.slug == "producta"))
+        await env_var_svc.set_var(
+            db, product_id=pid, key="TURNSTILE_SECRET_KEY", value="vault-secret",
+            is_secret=True, actor_user_id=None,
+        )
+    monkeypatch.setattr(settings, "turnstile_secret_key", "")
+    monkeypatch.setattr(settings, "platform_vault_product_slug", "producta")
+    route = respx.post(captcha.SITEVERIFY_URL).respond(200, json={"success": True})
+    try:
+        async with features("producta", captcha=True):
+            r = await _signup(client, "vault@example.com", **{"X-Captcha-Token": "t"})
+        assert r.status_code == 201, r.text
+        assert "secret=vault-secret" in route.calls.last.request.content.decode()
+    finally:
+        async with session_scope() as db:
+            await env_var_svc.delete_var(db, product_id=pid, key="TURNSTILE_SECRET_KEY")

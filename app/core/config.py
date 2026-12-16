@@ -153,6 +153,10 @@ class Settings(BaseSettings):
     # already lives there is not copied onto a second host. Values left
     # unset in the vault fall back to the settings above.
     smtp_vault_product_slug: str = ""
+    # Product whose env vault supplies platform-level secrets that would
+    # otherwise live in this process's environment (SMTP_*, TURNSTILE_SECRET_KEY).
+    # Takes precedence over `smtp_vault_product_slug`, kept as an alias.
+    platform_vault_product_slug: str = ""
 
     # Cloudflare Turnstile (bot check). The secret verifies tokens server-side;
     # the site key is public and served to clients by GET /auth/security-config.

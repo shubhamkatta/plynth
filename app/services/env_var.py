@@ -225,3 +225,32 @@ async def get_value_or_default(
     except NotFound:
         return default
     return reveal(row)
+
+
+async def overlay_platform_vault(defaults: dict[str, str]) -> dict[str, str]:
+    """Return `defaults` with each key replaced by its value in the platform
+    vault product (`PLATFORM_VAULT_PRODUCT_SLUG`, or the older
+    `SMTP_VAULT_PRODUCT_SLUG`) when one is set there.
+
+    Lets a platform-level secret live encrypted in a product vault, managed
+    through the admin app, instead of in this process's environment file.
+    With no slug configured, or no such product, `defaults` come back as-is.
+    """
+    from app.core.config import settings
+    from app.core.database import session_scope
+    from app.models.product import Product
+
+    slug = settings.platform_vault_product_slug or settings.smtp_vault_product_slug
+    if not slug:
+        return dict(defaults)
+    out = dict(defaults)
+    async with session_scope() as db:
+        with bypass_product(), bypass_tenant():
+            pid = await db.scalar(select(Product.id).where(Product.slug == slug))
+        if pid is None:
+            return out
+        for key in out:
+            out[key] = await get_value_or_default(
+                db, product_id=pid, key=key, default=out[key]
+            )
+    return out

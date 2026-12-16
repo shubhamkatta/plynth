@@ -6,7 +6,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.dependencies import CurrentUser, RequireProduct
+from app.providers import captcha
 from app.schemas.auth import (
+    CaptchaConfig,
+    EnrollConfirmRequest,
+    EnrollStartRequest,
     ForgotPasswordRequest,
     ForgotPasswordResponse,
     GoogleLoginRequest,
@@ -14,32 +18,81 @@ from app.schemas.auth import (
     LogoutRequest,
     MeResponse,
     MfaChallengeRequired,
+    MfaEnrollmentRequired,
     PasswordChangeRequest,
     RefreshRequest,
     RegisterIndividualRequest,
     RegisterRequest,
+    ResendSignupRequest,
     ResetPasswordRequest,
+    SecurityConfigResponse,
+    SignupVerificationRequired,
     TokenPair,
+    VerifySignupRequest,
 )
 from app.schemas.invite import InviteAccept, InvitePreview, InviteTokenRequest
 from app.services import auth as auth_svc
 from app.services import component as component_svc
 from app.services import invite as invite_svc
 from app.services import mfa as mfa_svc
+from app.services import signup_verification
 from app.services.rbac import list_user_permission_codes
 
 router = APIRouter()
 
 
-@router.post("/register", response_model=TokenPair, status_code=status.HTTP_201_CREATED)
+async def enforce_captcha(
+    request: Request,
+    product_id: RequireProduct,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> None:
+    """Turnstile gate for the unauthenticated entry points. A no-op unless the
+    product opted in with `features.captcha`, so other products are untouched."""
+    if not await auth_svc.feature_enabled(db, product_id, "captcha"):
+        return
+    await captcha.verify(
+        request.headers.get("x-captcha-token"),
+        remote_ip=request.client.host if request.client else None,
+    )
+
+
+CaptchaGuard = Depends(enforce_captcha)
+
+
+@router.get("/security-config", response_model=SecurityConfigResponse)
+async def security_config(
+    product_id: RequireProduct,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> SecurityConfigResponse:
+    """Which protections this product has on, so a client renders the right
+    controls. Public by design; the Turnstile site key is not a secret."""
+    captcha_on = (
+        await auth_svc.feature_enabled(db, product_id, "captcha")
+        and bool(settings.turnstile_site_key)
+    )
+    return SecurityConfigResponse(
+        captcha=CaptchaConfig(provider="turnstile", site_key=settings.turnstile_site_key)
+        if captcha_on else None,
+        mfa_required=await auth_svc.feature_enabled(db, product_id, "mfa_required"),
+        signup_email_verification=await auth_svc.feature_enabled(
+            db, product_id, "signup_email_verification"
+        ),
+    )
+
+
+@router.post(
+    "/register", response_model=TokenPair | SignupVerificationRequired,
+    status_code=status.HTTP_201_CREATED, dependencies=[CaptchaGuard],
+)
 async def register(
     payload: RegisterRequest,
     request: Request,
     product_id: RequireProduct,
     db: Annotated[AsyncSession, Depends(get_db)],
-) -> TokenPair:
+) -> TokenPair | SignupVerificationRequired:
     await auth_svc.require_self_signup(db, product_id)
-    await auth_svc.register(
+    verify_email = await auth_svc.feature_enabled(db, product_id, "signup_email_verification")
+    user, _ = await auth_svc.register(
         db,
         product_id=product_id,
         tenant_name=payload.tenant_name,
@@ -47,7 +100,10 @@ async def register(
         email=payload.email,
         password=payload.password,
         full_name=payload.full_name,
+        pending_email_verification=verify_email,
     )
+    if verify_email:
+        return await signup_verification.begin(user)
     _, access, refresh, exp = await auth_svc.login(
         db,
         product_id=product_id,
@@ -62,16 +118,17 @@ async def register(
 
 @router.post(
     "/register-individual",
-    response_model=TokenPair,
+    response_model=TokenPair | SignupVerificationRequired,
     status_code=status.HTTP_201_CREATED,
     summary="B2C signup — creates a private tenant of 1",
+    dependencies=[CaptchaGuard],
 )
 async def register_individual(
     payload: RegisterIndividualRequest,
     request: Request,
     product_id: RequireProduct,
     db: Annotated[AsyncSession, Depends(get_db)],
-) -> TokenPair:
+) -> TokenPair | SignupVerificationRequired:
     """Convenience endpoint for products whose customer is an individual,
     not a company. No tenant_name / tenant_slug required — the platform
     derives them. Under the hood it's a normal register with
@@ -82,13 +139,17 @@ async def register_individual(
     (`settings.features.invite_only`) — an invited prospect accepts at
     `POST /auth/invites/accept` instead."""
     await auth_svc.require_self_signup(db, product_id)
-    await auth_svc.register_individual(
+    verify_email = await auth_svc.feature_enabled(db, product_id, "signup_email_verification")
+    user, _ = await auth_svc.register_individual(
         db,
         product_id=product_id,
         email=payload.email,
         password=payload.password,
         full_name=payload.full_name,
+        pending_email_verification=verify_email,
     )
+    if verify_email:
+        return await signup_verification.begin(user)
     _, access, refresh, exp = await auth_svc.login(
         db,
         product_id=product_id,
@@ -101,13 +162,13 @@ async def register_individual(
     return TokenPair(access_token=access, refresh_token=refresh, expires_at=exp)
 
 
-@router.post("/login")
+@router.post("/login", dependencies=[CaptchaGuard])
 async def login(
     payload: LoginRequest,
     request: Request,
     product_id: RequireProduct,
     db: Annotated[AsyncSession, Depends(get_db)],
-) -> TokenPair | MfaChallengeRequired:
+) -> TokenPair | MfaChallengeRequired | MfaEnrollmentRequired | SignupVerificationRequired:
     user = await auth_svc.verify_credentials(
         db,
         product_id=product_id,
@@ -116,11 +177,84 @@ async def login(
         tenant_slug=payload.tenant_slug,
         ip_address=request.client.host if request.client else None,
     )
+    if not user.is_active:
+        # verify_credentials only lets an inactive user through when it is a
+        # never-verified signup: restart the email-code step.
+        return await signup_verification.begin(user, tolerate_cooldown=True)
     if user.mfa_method:
         return await mfa_svc.create_challenge(db, user=user)
+    if await auth_svc.feature_enabled(db, product_id, "mfa_required"):
+        return mfa_svc.create_enrollment_challenge(user)
     _, access, refresh, exp = await auth_svc.complete_login(
         db,
         user=user,
+        user_agent=request.headers.get("user-agent"),
+        ip_address=request.client.host if request.client else None,
+    )
+    return TokenPair(access_token=access, refresh_token=refresh, expires_at=exp)
+
+
+@router.post("/register/verify", response_model=TokenPair)
+async def register_verify(
+    payload: VerifySignupRequest,
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> TokenPair:
+    """Finish a signup: accepts the emailed code, activates the account and
+    signs the user in."""
+    _, access, refresh, exp = await signup_verification.verify(
+        db,
+        verification_token=payload.verification_token,
+        code=payload.code,
+        user_agent=request.headers.get("user-agent"),
+        ip_address=request.client.host if request.client else None,
+    )
+    return TokenPair(access_token=access, refresh_token=refresh, expires_at=exp)
+
+
+@router.post("/register/resend", response_model=SignupVerificationRequired)
+async def register_resend(
+    payload: ResendSignupRequest,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> SignupVerificationRequired:
+    return await signup_verification.resend(
+        db, verification_token=payload.verification_token
+    )
+
+
+@router.post("/mfa/enroll/totp")
+async def mfa_enroll_totp(
+    payload: EnrollStartRequest,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict[str, str]:
+    """Forced-enrolment step 1 (authenticator app): returns the secret and
+    otpauth URI. Authenticated by the `enroll_token` from login."""
+    secret, uri = await mfa_svc.enroll_totp(db, enroll_token=payload.enroll_token)
+    return {"secret": secret, "provisioning_uri": uri}
+
+
+@router.post("/mfa/enroll/email", status_code=status.HTTP_204_NO_CONTENT)
+async def mfa_enroll_email(
+    payload: EnrollStartRequest,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> None:
+    """Forced-enrolment step 1 (emailed code): sends the code."""
+    await mfa_svc.enroll_email(db, enroll_token=payload.enroll_token)
+
+
+@router.post("/mfa/enroll/confirm", response_model=TokenPair)
+async def mfa_enroll_confirm(
+    payload: EnrollConfirmRequest,
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> TokenPair:
+    """Forced-enrolment step 2: verify the first code, turn MFA on and finish
+    the login."""
+    _, access, refresh, exp = await mfa_svc.confirm_enrollment(
+        db,
+        enroll_token=payload.enroll_token,
+        method=payload.method,
+        code=payload.code,
         user_agent=request.headers.get("user-agent"),
         ip_address=request.client.host if request.client else None,
     )
@@ -185,7 +319,9 @@ async def change_password(
     )
 
 
-@router.post("/password/forgot", response_model=ForgotPasswordResponse)
+@router.post(
+    "/password/forgot", response_model=ForgotPasswordResponse, dependencies=[CaptchaGuard]
+)
 async def forgot_password(
     payload: ForgotPasswordRequest,
     request: Request,

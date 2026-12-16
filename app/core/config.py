@@ -145,6 +145,14 @@ class Settings(BaseSettings):
     smtp_username: str = ""
     smtp_password: str = ""
     smtp_starttls: bool = True
+    # Implicit TLS (port 465). When true, `smtp_starttls` is ignored.
+    smtp_ssl: bool = False
+    # Optional: take SMTP_HOST / SMTP_PORT / SMTP_USERNAME / SMTP_PASSWORD /
+    # SMTP_SSL / SMTP_STARTTLS from this product's env vault (same migration
+    # path as the per-product Google credentials) so a relay password that
+    # already lives there is not copied onto a second host. Values left
+    # unset in the vault fall back to the settings above.
+    smtp_vault_product_slug: str = ""
 
     # Cloudflare Turnstile (bot check). The secret verifies tokens server-side;
     # the site key is public and served to clients by GET /auth/security-config.

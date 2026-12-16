@@ -11,6 +11,7 @@ the template name and the context KEYS only.
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
 from typing import Any
 
 from app.core.config import settings
@@ -93,7 +94,62 @@ def _ses_send(*, to: str, subject: str, body: str, html: str | None = None) -> N
     client.send_email(**params)
 
 
-def _smtp_send(*, to: str, subject: str, body: str, html: str | None = None) -> None:
+@dataclass(frozen=True)
+class SmtpConfig:
+    host: str
+    port: int
+    username: str
+    password: str
+    ssl: bool
+    starttls: bool
+
+
+async def _smtp_config() -> SmtpConfig:
+    """SMTP connection settings: process env, optionally overridden key-by-key
+    from a product's env vault (`SMTP_VAULT_PRODUCT_SLUG`)."""
+    cfg = {
+        "SMTP_HOST": settings.smtp_host,
+        "SMTP_PORT": str(settings.smtp_port),
+        "SMTP_USERNAME": settings.smtp_username,
+        "SMTP_PASSWORD": settings.smtp_password,
+        "SMTP_SSL": str(settings.smtp_ssl),
+        "SMTP_STARTTLS": str(settings.smtp_starttls),
+    }
+    if settings.smtp_vault_product_slug:
+        from sqlalchemy import select
+
+        from app.core.database import session_scope
+        from app.core.tenant import bypass_product, bypass_tenant
+        from app.models.product import Product
+        from app.services import env_var as env_var_svc
+
+        async with session_scope() as db:
+            with bypass_product(), bypass_tenant():
+                pid = await db.scalar(
+                    select(Product.id).where(Product.slug == settings.smtp_vault_product_slug)
+                )
+            if pid is not None:
+                for key in cfg:
+                    cfg[key] = await env_var_svc.get_value_or_default(
+                        db, product_id=pid, key=key, default=cfg[key]
+                    )
+
+    def truthy(v: str) -> bool:
+        return v.strip().lower() in {"1", "true", "yes", "on"}
+
+    return SmtpConfig(
+        host=cfg["SMTP_HOST"],
+        port=int(cfg["SMTP_PORT"] or 587),
+        username=cfg["SMTP_USERNAME"],
+        password=cfg["SMTP_PASSWORD"],
+        ssl=truthy(cfg["SMTP_SSL"]),
+        starttls=truthy(cfg["SMTP_STARTTLS"]),
+    )
+
+
+def _smtp_send(
+    cfg: SmtpConfig, *, to: str, subject: str, body: str, html: str | None = None
+) -> None:
     import smtplib
     import ssl
     from email.message import EmailMessage
@@ -109,11 +165,16 @@ def _smtp_send(*, to: str, subject: str, body: str, html: str | None = None) -> 
     msg.set_content(body)
     if html:
         msg.add_alternative(html, subtype="html")
-    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=15) as smtp:
-        if settings.smtp_starttls:
-            smtp.starttls(context=ssl.create_default_context())
-        if settings.smtp_username:
-            smtp.login(settings.smtp_username, settings.smtp_password)
+    ctx = ssl.create_default_context()
+    if cfg.ssl:
+        smtp: smtplib.SMTP = smtplib.SMTP_SSL(cfg.host, cfg.port, timeout=15, context=ctx)
+    else:
+        smtp = smtplib.SMTP(cfg.host, cfg.port, timeout=15)
+    with smtp:
+        if cfg.starttls and not cfg.ssl:
+            smtp.starttls(context=ctx)
+        if cfg.username:
+            smtp.login(cfg.username, cfg.password)
         smtp.send_message(msg)
 
 
@@ -150,15 +211,23 @@ async def send_email(*, to: str, template: str, context: dict[str, Any]) -> None
         return
     if not settings.email_from_address:
         raise EmailDeliveryFailed("EMAIL_FROM_ADDRESS is not configured")
-    if settings.email_provider == "smtp" and not settings.smtp_host:
-        raise EmailDeliveryFailed("SMTP_HOST is not configured")
     message = render(template, context)
-    sender = _smtp_send if settings.email_provider == "smtp" else _ses_send
+    smtp_cfg: SmtpConfig | None = None
+    if settings.email_provider == "smtp":
+        smtp_cfg = await _smtp_config()
+        if not smtp_cfg.host:
+            raise EmailDeliveryFailed("SMTP_HOST is not configured")
     try:
-        await asyncio.to_thread(
-            sender, to=to, subject=message.subject,
-            body=message.text, html=message.html,
-        )
+        if smtp_cfg is not None:
+            await asyncio.to_thread(
+                _smtp_send, smtp_cfg, to=to, subject=message.subject,
+                body=message.text, html=message.html,
+            )
+        else:
+            await asyncio.to_thread(
+                _ses_send, to=to, subject=message.subject,
+                body=message.text, html=message.html,
+            )
     except Exception as exc:  # boto/botocore raise many types; map to one AppError
         if _is_suppressed_recipient(exc):
             # Distinct log event on purpose: this is the signal that bounce /

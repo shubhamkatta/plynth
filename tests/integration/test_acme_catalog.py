@@ -119,13 +119,15 @@ def test_component_plan_gating_spec() -> None:
     assert set(gates) == {
         "ai_receptionist", "voice_notes", "payment_followups", "weekly_digest",
         "followup_agent", "analytics", "multi_practitioner", "admin_roles",
-        "unlimited_ai",
+        "unlimited_ai", "ai_assistant",
     }
     # The non-public 'beta' plan unlocks every component (all-features access).
     # Each paid tier's ANNUAL cadence (`<tier>_yearly`) is gated identically to
     # its monthly counterpart — a yearly subscriber keeps the same features.
     # Practice-and-up components.
-    for code in ("ai_receptionist", "voice_notes", "payment_followups", "weekly_digest"):
+    for code in (
+        "ai_receptionist", "voice_notes", "payment_followups", "weekly_digest", "ai_assistant",
+    ):
         assert gates[code] == [
             "practice", "practice_yearly", "concierge", "concierge_yearly", "clinic", "beta",
         ]
@@ -149,13 +151,13 @@ async def test_plans_and_components_created() -> None:
     assert {c.code for c in comps} == {
         "ai_receptionist", "voice_notes", "payment_followups", "weekly_digest",
         "followup_agent", "analytics", "multi_practitioner", "admin_roles",
-        "unlimited_ai",
+        "unlimited_ai", "ai_assistant",
     }
 
 
 @pytest.mark.asyncio
 async def test_practice_tenant_effective_components() -> None:
-    """A Practice-tier tenant sees the four Practice components enabled and
+    """A Practice-tier tenant sees the five Practice components enabled and
     the five higher-tier ones gated off — the /auth/me components map."""
     _product, _tenant, user = await _bootstrap_acme_product()
     async with session_scope() as db:
@@ -168,6 +170,7 @@ async def test_practice_tenant_effective_components() -> None:
         "voice_notes": True,
         "payment_followups": True,
         "weekly_digest": True,
+        "ai_assistant": True,
         "followup_agent": False,
         "analytics": False,
         "multi_practitioner": False,
@@ -222,7 +225,7 @@ async def test_seed_is_idempotent() -> None:
             db, tenant_id=tenant.id, product_id=product.id,
             feature_key=seed_acme.AI_FEATURE_KEY,
         )
-    assert len(comps) == 9
+    assert len(comps) == 10
     assert wallet.balance == Decimal("500")  # not 1000
 
 

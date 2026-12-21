@@ -26,6 +26,7 @@ from app.models.tenant import Tenant
 from app.models.user import User
 from app.services import component as component_svc
 from app.services import credit as credit_svc
+from app.services import plan as plan_svc
 from app.services import rbac
 from scripts import seed_acme
 
@@ -333,7 +334,7 @@ async def test_backfill_grants_wa_wallet_to_preexisting_tenant_once() -> None:
     expected = next(p for p in seed_acme.PLANS if p["code"] == "practice")["wa_messages"]
     for _ in range(2):
         async with session_scope() as db:
-            await seed_acme._backfill_wa_wallets(db, product_id=product.id)
+            await seed_acme._backfill_wallets(db, product_id=product.id)
     async with session_scope() as db:
         with bypass_product(), bypass_tenant():
             w = await db.scalar(select(CreditWallet).where(
@@ -341,3 +342,23 @@ async def test_backfill_grants_wa_wallet_to_preexisting_tenant_once() -> None:
                 CreditWallet.feature_key == seed_acme.WA_FEATURE_KEY,
             ))
             assert w is not None and w.balance == expected
+
+
+@pytest.mark.asyncio
+async def test_zero_allowance_is_an_empty_wallet_not_a_missing_one() -> None:
+    product, tenant, _user = await _bootstrap_acme_product()
+    other = uuid4()
+    async with session_scope() as db:
+        with bypass_product(), bypass_tenant():
+            db.add(Tenant(id=other, product_id=product.id, name="Solo", slug="solo"))
+            await db.flush()
+        plan = await plan_svc.get_by_code(db, product_id=product.id, code="essentials")
+        await credit_svc.grant_plan_credits(
+            db, tenant_id=other, product_id=product.id, plan=plan, reference="t"
+        )
+    async with session_scope() as db:
+        with pytest.raises(InsufficientCredits):
+            await credit_svc.consume(
+                db, tenant_id=other, product_id=product.id,
+                feature_key=seed_acme.AI_FEATURE_KEY, amount=Decimal("1"),
+            )

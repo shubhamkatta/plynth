@@ -152,7 +152,9 @@ async def grant_plan_credits(
             ).all()
         )
     for feat in features:
-        if feat.credit_amount and feat.credit_amount > 0:
+        # Zero is a real allowance: it creates an empty wallet, so consume
+        # answers 402 (quota exhausted) instead of 404 (nothing metered).
+        if feat.credit_amount is not None and feat.credit_amount >= 0:
             await grant(
                 db,
                 tenant_id=tenant_id,

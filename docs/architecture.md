@@ -570,7 +570,7 @@ from env vars / `.env`. Important keys:
 | --- | --- | --- |
 | `DATABASE_URL` | `postgresql+asyncpg://...?sslmode=require` | — |
 | `REDIS_URL` | `redis://` or `rediss://` (TLS) | — |
-| `JWT_SECRET` | HS256 signing key, ≥32 bytes | — |
+| `JWT_SECRET` | HS256 signing key. **`APP_ENV=production` refuses to start** if it is a shipped default (`change-me…`, `GENERATE_ME…`) or <32 chars | dev: `change-me` |
 | `JWT_ACCESS_TTL_SECONDS` | access-token lifetime | 900 (15 min) |
 | `JWT_REFRESH_TTL_SECONDS` | refresh-token lifetime | 2,592,000 (30 d) |
 | `PASSWORD_MIN_LENGTH` | enforced server-side | 12 |
@@ -588,7 +588,8 @@ from env vars / `.env`. Important keys:
 | `AWS_REGION` / `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | SES; keys optional (default AWS credential chain) | `ap-south-1` / — |
 | `TRIAL_EXPIRY_BUFFER_DAYS` | days past `trial_end` before an unconverted `TRIAL` is `EXPIRED` | 1 |
 | `RATE_LIMIT_PER_MINUTE` | per IP / per path | 120 |
-| `PLATFORM_ADMIN_TOKEN` | shared secret for `/admin/*` | unset → 403 |
+| `PLATFORM_ADMIN_TOKEN` | shared secret for `/admin/*`. In production, if set it must be ≥32 chars and not a default, else startup is refused | unset → 403 |
+| `ENV_ENCRYPTION_KEY` | env-var vault key (urlsafe-b64, 32 bytes). **Required when `APP_ENV=production`** (startup refused if unset) | unset → vault 503 (non-prod) |
 | `CORS_ORIGINS` | list[str] of allowed origins | `[]` |
 | `SEED_PRODUCT_SLUG` | product that `scripts/seed_acme.py` provisions. **Load-bearing:** an unmatched slug makes the seed CREATE a parallel product rather than update the intended one | `acme-practice` |
 | `SEED_PRODUCT_NAME` | display name, used only if the seed creates the product | `Acme Practice` |

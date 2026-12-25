@@ -55,7 +55,7 @@ async def _verify(client: AsyncClient, mfa_token: str, code: str):  # type: igno
 
 def _wrong(secret: str) -> str:
     now = time.time()
-    good = {pyotp.TOTP(secret).at(now, i) for i in (-2, -1, 0, 1, 2)}
+    good = {pyotp.TOTP(secret).at(now + 30 * i) for i in (-2, -1, 0, 1, 2)}
     cand = "000000"
     while cand in good:
         cand = f"{int(cand) + 1:06d}"

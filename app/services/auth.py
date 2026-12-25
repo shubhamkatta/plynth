@@ -15,6 +15,7 @@ import structlog
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import throttle
 from app.core.config import settings
 from app.core.database import session_scope
 from app.core.exceptions import Conflict, NotFound, SignupClosed, Unauthorized
@@ -23,7 +24,9 @@ from app.core.security import (
     hash_password,
     issue_token,
     needs_rehash,
+    redact_email,
     verify_password,
+    verify_password_dummy,
 )
 from app.core.tenant import (
     bypass_product,
@@ -260,7 +263,20 @@ async def verify_credentials(
     tenant_slug: str | None,
     ip_address: str | None = None,
 ) -> User:
-    """Verify email/password credentials. Returns user on success."""
+    """Verify email/password credentials. Returns user on success.
+
+    Throttled per (product, email): `LOGIN_MAX_ATTEMPTS` attempts per 15
+    minutes, then 429 + Retry-After. Keyed on the address whether or not an
+    account exists, so the lockout reveals nothing about who is registered.
+    Redis being down FAILS OPEN here on purpose: a password is protected by
+    Argon2 and the per-IP limiter, and failing closed would turn a cache
+    outage into a login outage for every user (MFA, which has a 6-digit
+    secret, fails closed instead — see `services/mfa.py`).
+    """
+    throttle_ident = throttle.email_ident(product_id, email)
+    await throttle.hit(
+        "login", throttle_ident, limit=throttle.LOGIN_MAX_ATTEMPTS, fail_closed=False
+    )
     with bypass_product(), bypass_tenant():
         stmt = (
             select(User)
@@ -285,8 +301,10 @@ async def verify_credentials(
         and await feature_enabled(db, product_id, "signup_email_verification")
     )
     if user is None or (not user.is_active and not pending_verification):
+        # Same Argon2 cost as the wrong-password path (see verify_password_dummy).
+        verify_password_dummy(password)
         log.warning(
-            "login.failed", email=email, reason="user_missing_or_inactive",
+            "login.failed", email_hash=redact_email(email), reason="user_missing_or_inactive",
             ip=ip_address, product_id=str(product_id),
         )
         if user is not None:
@@ -299,7 +317,7 @@ async def verify_credentials(
         raise Unauthorized("invalid credentials")
     if not verify_password(password, user.password_hash):
         log.warning(
-            "login.failed", email=email, reason="bad_password",
+            "login.failed", email_hash=redact_email(email), reason="bad_password",
             ip=ip_address, product_id=str(product_id),
         )
         await _audit_in_new_tx(
@@ -313,6 +331,7 @@ async def verify_credentials(
     if needs_rehash(user.password_hash):
         user.password_hash = hash_password(password)
 
+    await throttle.clear("login", throttle_ident)
     return user
 
 
@@ -376,8 +395,48 @@ async def login(
     )
 
 
+# A refresh token that was *just* rotated may legitimately arrive a second time:
+# a mobile app firing two refreshes at once, or retrying after a dropped
+# response. Replays inside this window keep the old behaviour (plain 401, no
+# further action). A replay after it is treated as theft.
+REFRESH_REUSE_GRACE = timedelta(seconds=10)
+
+
+async def _revoke_family_on_reuse(record: RefreshToken, *, ip_address: str | None) -> None:
+    """A long-revoked refresh token was presented again: either the legitimate
+    client or a thief holds a stale copy, and we cannot tell which. Revoke
+    every active refresh token for the user so the next refresh by *either*
+    party fails and the real user must re-authenticate.
+
+    Runs in its own transaction: the caller is about to raise `Unauthorized`,
+    which rolls the request's transaction back and would otherwise undo the
+    revocation and its audit row.
+    """
+    now = datetime.now(UTC)
+    async with session_scope() as tx:
+        result = await tx.execute(
+            update(RefreshToken)
+            .where(RefreshToken.user_id == record.user_id, RefreshToken.revoked_at.is_(None))
+            .values(revoked_at=now)
+        )
+        revoked = int(getattr(result, "rowcount", 0) or 0)
+        with bypass_product(), bypass_tenant():
+            user = await tx.get(User, record.user_id)
+        log.warning(
+            "auth.refresh_token_reuse_detected",
+            user_id=str(record.user_id), product_id=str(record.product_id),
+            ip=ip_address, revoked_active_tokens=revoked,
+        )
+        await audit.record(
+            tx, action="user.refresh_reuse_detected", actor_user_id=record.user_id,
+            actor_ip=ip_address, resource_type="user", resource_id=record.user_id,
+            tenant_id=user.tenant_id if user else None, product_id=record.product_id,
+            diff={"revoked_active_tokens": revoked},
+        )
+
+
 async def refresh(
-    db: AsyncSession, *, refresh_token: str
+    db: AsyncSession, *, refresh_token: str, ip_address: str | None = None
 ) -> tuple[User, str, str, datetime]:
     try:
         payload = decode_token(refresh_token, expected_type="refresh")
@@ -388,7 +447,16 @@ async def refresh(
     user_id = UUID(payload["sub"])
 
     record = await db.scalar(select(RefreshToken).where(RefreshToken.jti == jti))
-    if record is None or record.revoked_at is not None or record.expires_at <= datetime.now(UTC):
+    now = datetime.now(UTC)
+    if (
+        record is not None
+        and record.revoked_at is not None
+        and record.expires_at > now
+        and now - record.revoked_at > REFRESH_REUSE_GRACE
+    ):
+        # Same 401 either way; the family revocation is a side effect only.
+        await _revoke_family_on_reuse(record, ip_address=ip_address)
+    if record is None or record.revoked_at is not None or record.expires_at <= now:
         raise Unauthorized("refresh token revoked or expired")
 
     user = await db.get(User, user_id)
@@ -502,7 +570,10 @@ async def request_password_reset(
     if user is None:
         # Don't audit — leaking via audit log would mirror the timing-leak
         # of telling the caller. We log at debug level only.
-        log.debug("password_reset.unknown_email", email=email, product_id=str(product_id))
+        log.debug(
+            "password_reset.unknown_email",
+            email_hash=redact_email(email), product_id=str(product_id),
+        )
         return None, None
 
     raw_token = token_urlsafe(32)
@@ -596,6 +667,10 @@ async def confirm_password_reset(
         resource_type="user", resource_id=user.id,
         tenant_id=user.tenant_id, product_id=user.product_id,
     )
+    # Proving control of the mailbox is a stronger signal than the failed
+    # guesses that locked the account: lift the login throttle so the person
+    # who just reset isn't told to wait out the rest of the 15 minutes.
+    await throttle.clear("login", throttle.email_ident(user.product_id, user.email))
     return user
 
 

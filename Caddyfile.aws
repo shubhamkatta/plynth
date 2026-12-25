@@ -6,6 +6,13 @@
 #   rehearsal:  api2.example.com
 #   cutover:    api.example.com api2.example.com
 # A hostname only gets a cert once its DNS A record points at this box.
+#
+# Client IP: Caddy is directly internet-facing here (no Cloudflare proxy), so
+# it overwrites any client-sent X-Forwarded-For with the real peer address.
+# The API must be told there is exactly one proxy: TRUSTED_PROXY_COUNT=1
+# (set in docker-compose.aws.yml). If Cloudflare's orange cloud is ever turned
+# on in front of this host, Caddy would see Cloudflare's IP instead; see the
+# "Client IP" note in Caddyfile.example before doing so.
 {$API_HOSTNAMES} {
     reverse_proxy api:8000
 

@@ -27,6 +27,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.core.client_ip import client_ip
 from app.core.exceptions import AppError
 
 log = structlog.get_logger("error")
@@ -40,7 +41,7 @@ def _ctx(request: Request) -> dict[str, Any]:
     return {
         "method": request.method,
         "path": request.url.path,
-        "client": request.client.host if request.client else None,
+        "client": client_ip(request),
     }
 
 
@@ -57,7 +58,9 @@ def register_handlers(app: FastAPI) -> None:
             **_ctx(request),
         )
         return JSONResponse(
-            _envelope(exc.code, exc.message, exc.details), status_code=exc.status_code
+            _envelope(exc.code, exc.message, exc.details),
+            status_code=exc.status_code,
+            headers=exc.headers or None,
         )
 
     @app.exception_handler(RequestValidationError)

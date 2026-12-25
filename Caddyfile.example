@@ -16,6 +16,27 @@
 # (Caddy auto-issues with no extra config) and flip the Cloudflare CNAME
 # back to "DNS only" (grey cloud).
 
+# --- Client IP / X-Forwarded-For (read before changing) ---------------------
+# As written, Caddy trusts no upstream proxy, so it DISCARDS any incoming
+# X-Forwarded-For and sets it to the address that connected to it — here a
+# Cloudflare edge IP. Consequence: the API sees Cloudflare, not the visitor,
+# so rate limits/audit IPs are per Cloudflare edge. Set TRUSTED_PROXY_COUNT=1
+# on the API (docker-compose.prod.yml does).
+#
+# To get real visitor IPs behind Cloudflare, make Caddy trust Cloudflare's
+# published ranges (https://www.cloudflare.com/ips/) and set
+# TRUSTED_PROXY_COUNT=2 on the API:
+#
+#   {
+#       servers {
+#           trusted_proxies static <cloudflare-cidrs...>
+#       }
+#   }
+#
+# Only do that if the origin is reachable from Cloudflare ONLY (firewall to CF
+# ranges / authenticated origin pulls); otherwise anyone can claim to be
+# Cloudflare and forge their own IP.
+
 api.example.com {
     tls /etc/caddy/certs/origin.pem /etc/caddy/certs/origin.key
 

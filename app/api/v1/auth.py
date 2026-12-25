@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.client_ip import client_ip
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.dependencies import CurrentUser, RequireProduct
@@ -111,7 +112,7 @@ async def register(
         password=payload.password,
         tenant_slug=payload.tenant_slug,
         user_agent=request.headers.get("user-agent"),
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_ip(request),
     )
     return TokenPair(access_token=access, refresh_token=refresh, expires_at=exp)
 
@@ -157,7 +158,7 @@ async def register_individual(
         password=payload.password,
         tenant_slug=None,
         user_agent=request.headers.get("user-agent"),
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_ip(request),
     )
     return TokenPair(access_token=access, refresh_token=refresh, expires_at=exp)
 
@@ -175,7 +176,7 @@ async def login(
         email=payload.email,
         password=payload.password,
         tenant_slug=payload.tenant_slug,
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_ip(request),
     )
     if not user.is_active:
         # verify_credentials only lets an inactive user through when it is a
@@ -189,7 +190,7 @@ async def login(
         db,
         user=user,
         user_agent=request.headers.get("user-agent"),
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_ip(request),
     )
     return TokenPair(access_token=access, refresh_token=refresh, expires_at=exp)
 
@@ -284,16 +285,20 @@ async def accept_invite(
     access, refresh, exp = await invite_svc.accept(
         db, raw=payload.token, password=payload.password, full_name=payload.full_name,
         user_agent=request.headers.get("user-agent"),
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_ip(request),
     )
     return TokenPair(access_token=access, refresh_token=refresh, expires_at=exp)
 
 
 @router.post("/refresh", response_model=TokenPair)
 async def refresh_tokens(
-    payload: RefreshRequest, db: Annotated[AsyncSession, Depends(get_db)]
+    payload: RefreshRequest,
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db)],
 ) -> TokenPair:
-    _, access, refresh, exp = await auth_svc.refresh(db, refresh_token=payload.refresh_token)
+    _, access, refresh, exp = await auth_svc.refresh(
+        db, refresh_token=payload.refresh_token, ip_address=client_ip(request)
+    )
     return TokenPair(access_token=access, refresh_token=refresh, expires_at=exp)
 
 
@@ -337,7 +342,7 @@ async def forgot_password(
     public reset link as `<product_app_url>/reset?token=<token>`."""
     raw, expires = await auth_svc.request_password_reset(
         db, product_id=product_id, email=payload.email,
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_ip(request),
     )
     if raw is not None:
         await auth_svc.send_password_reset_email(
@@ -384,7 +389,7 @@ async def login_google(
         product_id=product_id,
         code=payload.code,
         redirect_uri=payload.redirect_uri,
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_ip(request),
     )
     if user.mfa_method:
         return await mfa_svc.create_challenge(db, user=user)
@@ -392,7 +397,7 @@ async def login_google(
         db,
         user=user,
         user_agent=request.headers.get("user-agent"),
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_ip(request),
         audit_action="user.login_google",
         audit_diff=google_ctx,
     )

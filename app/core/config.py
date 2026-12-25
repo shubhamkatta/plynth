@@ -1,12 +1,29 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, PostgresDsn, RedisDsn
+from pydantic import Field, PostgresDsn, RedisDsn, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+MIN_SECRET_LENGTH = 32
+
+# Substrings that mark a value as a shipped default / placeholder. Matched
+# case-insensitively anywhere in the value, so `change-me`,
+# `change-me-in-production-please`, `change-me-platform-admin-token` and the
+# `GENERATE_ME` placeholder in `.env.example` are all caught.
+_DEFAULT_SECRET_MARKERS = ("change-me", "changeme", "generate_me", "generate-me")
+
+
+def _weak_secret(value: str) -> bool:
+    lowered = value.lower()
+    return len(value) < MIN_SECRET_LENGTH or any(m in lowered for m in _DEFAULT_SECRET_MARKERS)
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    # hide_input_in_errors: a failed validation must never dump the raw input
+    # (which includes JWT_SECRET etc.) into startup logs.
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="ignore", hide_input_in_errors=True
+    )
 
     # App
     app_env: Literal["development", "staging", "production", "test"] = "development"
@@ -170,6 +187,13 @@ class Settings(BaseSettings):
 
     # Rate limit
     rate_limit_per_minute: int = 120
+    # How many reverse proxies sit in front of this app (the one that opens the
+    # TCP connection counts). 0 = trust nothing: X-Forwarded-For is ignored and
+    # the client IP is the TCP peer. See app/core/client_ip.py. Behind Caddy
+    # alone set 1; behind Cloudflare -> Caddy (Caddy configured to trust
+    # Cloudflare) set 2. Left at 0 behind a proxy, every client shares the
+    # proxy's address (one rate-limit bucket, useless audit IPs).
+    trusted_proxy_count: int = Field(default=0, ge=0, le=10)
 
     # Platform admin (for /admin/products bootstrap). Generate with `openssl rand -hex 32`.
     platform_admin_token: str = ""
@@ -181,6 +205,37 @@ class Settings(BaseSettings):
     # platform keeps working. NEVER commit a real value; load from /etc
     # / .env / secret manager only.
     env_encryption_key: str = ""
+
+    @model_validator(mode="after")
+    def _refuse_weak_secrets_in_production(self) -> "Settings":
+        """Fail closed at settings load when production would boot with a
+        default or short secret.
+
+        Only `app_env == "production"` is checked: development, staging and
+        test keep their permissive defaults so local setup and the suite are
+        unchanged. Messages name the offending setting but never echo a value.
+        """
+        if self.app_env != "production":
+            return self
+        problems: list[str] = []
+        if _weak_secret(self.jwt_secret):
+            problems.append(
+                f"JWT_SECRET must be a non-default value of at least {MIN_SECRET_LENGTH} characters"
+            )
+        # An unset admin token is fine (platform admin is then disabled);
+        # a set one must be strong.
+        if self.platform_admin_token and _weak_secret(self.platform_admin_token):
+            problems.append(
+                "PLATFORM_ADMIN_TOKEN is set but is a default or shorter than "
+                f"{MIN_SECRET_LENGTH} characters (unset it to disable platform admin)"
+            )
+        if not self.env_encryption_key:
+            problems.append("ENV_ENCRYPTION_KEY must be set")
+        if problems:
+            raise ValueError(
+                "refusing to start with APP_ENV=production: " + "; ".join(problems)
+            )
+        return self
 
     @property
     def is_production(self) -> bool:

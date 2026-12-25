@@ -41,7 +41,10 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title=settings.app_name,
         version="0.1.0",
-        debug=settings.app_debug,
+        # Starlette answers unhandled errors with a traceback page whenever
+        # debug=True, bypassing our generic 500 handler, so debug can never
+        # be on in production no matter what APP_DEBUG says.
+        debug=settings.app_debug and not settings.is_production,
         lifespan=lifespan,
         docs_url="/docs"        if expose_openapi else None,
         openapi_url="/openapi.json" if expose_openapi else None,

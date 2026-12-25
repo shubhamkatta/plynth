@@ -570,7 +570,7 @@ from env vars / `.env`. Important keys:
 | --- | --- | --- |
 | `DATABASE_URL` | `postgresql+asyncpg://...?sslmode=require` | — |
 | `REDIS_URL` | `redis://` or `rediss://` (TLS) | — |
-| `JWT_SECRET` | HS256 signing key, ≥32 bytes | — |
+| `JWT_SECRET` | HS256 signing key. **`APP_ENV=production` refuses to start** if it is a shipped default (`change-me…`, `GENERATE_ME…`) or <32 chars | dev: `change-me` |
 | `JWT_ACCESS_TTL_SECONDS` | access-token lifetime | 900 (15 min) |
 | `JWT_REFRESH_TTL_SECONDS` | refresh-token lifetime | 2,592,000 (30 d) |
 | `PASSWORD_MIN_LENGTH` | enforced server-side | 12 |
@@ -588,7 +588,9 @@ from env vars / `.env`. Important keys:
 | `AWS_REGION` / `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | SES; keys optional (default AWS credential chain) | `ap-south-1` / — |
 | `TRIAL_EXPIRY_BUFFER_DAYS` | days past `trial_end` before an unconverted `TRIAL` is `EXPIRED` | 1 |
 | `RATE_LIMIT_PER_MINUTE` | per IP / per path | 120 |
-| `PLATFORM_ADMIN_TOKEN` | shared secret for `/admin/*` | unset → 403 |
+| `TRUSTED_PROXY_COUNT` | reverse proxies in front of the API (the one opening the TCP connection counts). `0` ignores `X-Forwarded-For` and uses the TCP peer; `N` takes the Nth-from-right entry of `XFF + [peer]`. Used by the rate limiter, audit `actor_ip` and login-failure logs via `app/core/client_ip.py`. Caddy alone (`Caddyfile.aws`) → `1`; Cloudflare→Caddy with Caddy trusting Cloudflare → `2` | `0` |
+| `PLATFORM_ADMIN_TOKEN` | shared secret for `/admin/*`. In production, if set it must be ≥32 chars and not a default, else startup is refused | unset → 403 |
+| `ENV_ENCRYPTION_KEY` | env-var vault key (urlsafe-b64, 32 bytes). **Required when `APP_ENV=production`** (startup refused if unset) | unset → vault 503 (non-prod) |
 | `CORS_ORIGINS` | list[str] of allowed origins | `[]` |
 | `SEED_PRODUCT_SLUG` | product that `scripts/seed_acme.py` provisions. **Load-bearing:** an unmatched slug makes the seed CREATE a parallel product rather than update the intended one | `acme-practice` |
 | `SEED_PRODUCT_NAME` | display name, used only if the seed creates the product | `Acme Practice` |
@@ -650,6 +652,7 @@ On 401, refresh the token:
 POST /api/v1/auth/refresh
 body: { refresh_token }
 → new access + refresh pair (old refresh is revoked)
+  (replaying an already-revoked, unexpired refresh token more than 10 s after it was revoked is treated as theft: every active refresh token of that user is revoked and `user.refresh_reuse_detected` is audited; the response is still the ordinary 401. Replays inside the 10 s window — a double refresh — change nothing.)
 ```
 
 CORS: each product's web origin must be in `CORS_ORIGINS`.
@@ -1189,7 +1192,7 @@ pst_<32-hex>     ← 44 chars total, shell-safe, no padding
 
 #### Authentication paths
 
-- Admin endpoints: `require_platform_admin` dep — reuses the platform admin token from `PLATFORM_ADMIN_TOKEN`.
+- Admin endpoints: `require_platform_admin` dep — reuses the platform admin token from `PLATFORM_ADMIN_TOKEN`. The token is compared in constant time (`security.is_platform_admin_token`), and every authentication logs a structured `platform_admin.authenticated` warning (client IP, method, path, product; never the token). Rejections log `platform_admin.rejected`.
 - Product runtime: `require_service_token("env:read")` dep — implements:
   1. Hash the bearer.
   2. Look up by `token_hash`. Miss / revoked / expired → 401 `unauthorized`.
@@ -1515,6 +1518,9 @@ for the consent URL.
 - Idempotency: `Idempotency-Key` header on every mutating billing/credit/jobs call. Persisted in `idempotency_keys`.
 - Webhook signature: provider-verified (`provider.parse_webhook`); failures return **400** so providers stop retrying.
 - Rate limit: Redis sliding window per IP + path; **fails open** on Redis outage (log warning).
+- Role grants (`rbac.ensure_can_grant_*`): wildcard permissions and authority codes (`roles:write`, `users:write`, `users:delete`, `users:activate`, `tenants:write`, `tenants:act_as_child`, `credits:grant`) can only be handed out — via `POST /roles/assign`, `POST /users`, `POST /users/invites`, or by creating/editing a custom role — by someone who holds them (so an `admin` cannot create an `owner`). Ordinary working permissions are not restricted, so a limited inviter can still invite staff. Platform admin is exempt. `roles/assign` and `PATCH /roles/{id}` only touch the caller's effective tenant (target user, tenant's own custom roles, `scope_tenant_id` = own tenant or a direct child); `PATCH`/`activate`/`deactivate` on `/tenants/{id}` reach only the effective tenant or a direct child. Other tenants answer 404.
+- The `mock` billing driver's webhook parser (no signature check) is disabled when `APP_ENV=production`: `/webhooks/billing` returns 400 `invalid_signature`.
+- Per-account throttle (`app/core/throttle.py`, Redis, 15-min fixed window, attempt is counted *before* the secret is checked, cleared on success): password login — 10 attempts per (product, email), keyed on the normalised address whether or not it exists (no existence oracle), **fails open** on Redis outage; MFA verify — 5 attempts per MFA-token `jti` **and** per user (the per-user counter is not reset by a password login), also applied to `DELETE /auth/mfa`, **fails closed** (503 `service_unavailable`) on Redis outage because a 6-digit code with no attempt counter is brute-forceable. Over the limit → `429 rate_limited` + `Retry-After`. Trade-off: an attacker who knows an email can lock that account's password login for ≤15 min.
 - CORS: explicit allow-list via `CORS_ORIGINS`; never `*` with credentials.
 - Audit: every state change writes an `audit_log` row, including the actor's `acting_from_tenant_id` on parent→child operations.
 

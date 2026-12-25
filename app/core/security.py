@@ -6,6 +6,7 @@ should additionally be tracked server-side (see `app/services/auth.py`) so they
 can be revoked on logout/password-change.
 """
 
+import hashlib
 import hmac
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -34,6 +35,32 @@ def verify_password(password: str, hashed: str) -> bool:
         return True
     except VerifyMismatchError:
         return False
+
+
+_dummy_hash: str | None = None
+
+
+def verify_password_dummy(password: str) -> None:
+    """Burn the same Argon2 work as a real verification, against a throwaway hash.
+
+    Called when no usable account matched a login, so "unknown email" costs
+    the same as "wrong password" and response time doesn't reveal which
+    addresses are registered. The hash is built once, lazily, with the
+    hasher's current parameters so the cost always tracks the real one.
+    """
+    global _dummy_hash
+    if _dummy_hash is None:
+        _dummy_hash = _hasher.hash("plynth-timing-equaliser")
+    verify_password(password, _dummy_hash)
+
+
+def redact_email(email: str) -> str:
+    """Log-safe stand-in for an email: a short stable hash, never the address.
+
+    Lets an operator correlate repeated failures for one address without the
+    address itself landing in log storage.
+    """
+    return "sha256:" + hashlib.sha256(email.strip().lower().encode()).hexdigest()[:12]
 
 
 def needs_rehash(hashed: str) -> bool:

@@ -24,7 +24,9 @@ from app.core.security import (
     hash_password,
     issue_token,
     needs_rehash,
+    redact_email,
     verify_password,
+    verify_password_dummy,
 )
 from app.core.tenant import (
     bypass_product,
@@ -276,8 +278,10 @@ async def verify_credentials(
         user = await db.scalar(stmt)
 
     if user is None or not user.is_active:
+        # Same Argon2 cost as the wrong-password path (see verify_password_dummy).
+        verify_password_dummy(password)
         log.warning(
-            "login.failed", email=email, reason="user_missing_or_inactive",
+            "login.failed", email_hash=redact_email(email), reason="user_missing_or_inactive",
             ip=ip_address, product_id=str(product_id),
         )
         if user is not None:
@@ -290,7 +294,7 @@ async def verify_credentials(
         raise Unauthorized("invalid credentials")
     if not verify_password(password, user.password_hash):
         log.warning(
-            "login.failed", email=email, reason="bad_password",
+            "login.failed", email_hash=redact_email(email), reason="bad_password",
             ip=ip_address, product_id=str(product_id),
         )
         await _audit_in_new_tx(
@@ -543,7 +547,10 @@ async def request_password_reset(
     if user is None:
         # Don't audit — leaking via audit log would mirror the timing-leak
         # of telling the caller. We log at debug level only.
-        log.debug("password_reset.unknown_email", email=email, product_id=str(product_id))
+        log.debug(
+            "password_reset.unknown_email",
+            email_hash=redact_email(email), product_id=str(product_id),
+        )
         return None, None
 
     raw_token = token_urlsafe(32)

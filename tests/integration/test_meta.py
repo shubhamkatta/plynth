@@ -39,3 +39,24 @@ async def test_validation_envelope(client: AsyncClient) -> None:
     body = r.json()
     assert body["code"] == "validation_failed"
     assert "errors" in body["details"]
+
+
+@pytest.mark.asyncio
+async def test_ready_is_503_not_a_hang_when_a_dependency_stalls(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A wedged DB/Redis must fail the check quickly so the container can be restarted."""
+    import asyncio
+
+    import app.main as main
+
+    class Stalled:
+        async def ping(self) -> None:
+            await asyncio.sleep(60)
+
+    monkeypatch.setattr(main, "get_redis", lambda: Stalled())
+    real_wait_for = asyncio.wait_for
+    monkeypatch.setattr(main.asyncio, "wait_for", lambda aw, timeout: real_wait_for(aw, timeout=0.2))
+    r = await client.get("/ready")
+    assert r.status_code == 503
+    assert r.json() == {"status": "unavailable"}

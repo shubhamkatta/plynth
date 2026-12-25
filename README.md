@@ -320,7 +320,7 @@ scripts/         seed, migrate helpers
 migrations/      Alembic revisions
 ```
 
-[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) is the source of truth — HLD,
+[`docs/architecture.md`](docs/architecture.md) is the source of truth — HLD,
 LLD, data model, route catalogue, RBAC codes, configuration matrix, and the
 Jobs / Storage API contracts the Electron client consumes. Every code change
 that touches a contract updates that doc in the same commit.
@@ -332,7 +332,7 @@ that touches a contract updates that doc in the same commit.
 - **Email / SMS sending.** Interfaces are stubbed under
   `app/providers/notifications.py`; plug SES, Postmark, Resend, or Twilio.
 - **Object storage.** Drop in an S3 client; the storage API contract is
-  spec'd in `docs/ARCHITECTURE.md` § 6.3.
+  spec'd in `docs/architecture.md` § 6.3.
 - **Cross-product SSO.** Each product registration is independent by design.
 - **Search / analytics.** Keep this layer boring; bolt them on outside.
 
@@ -355,7 +355,7 @@ MIT — see [`LICENSE`](LICENSE).
 
 | Doc | When to read it |
 | --- | --- |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | **First.** HLD + LLD + every documented contract, including the Electron-facing Jobs / Storage APIs. Source of truth. |
+| [`docs/architecture.md`](docs/architecture.md) | **First.** HLD + LLD + every documented contract, including the Electron-facing Jobs / Storage APIs. Source of truth. |
 | [`docs/INTEGRATION.md`](docs/INTEGRATION.md) | **Share with integrating products.** Auth flow, headers, endpoint catalogue, minimal TS + Python clients, `CLAUDE.md` snippet for the consuming product. |
 | [`docs/multi-product.md`](docs/multi-product.md) | Product isolation, header / JWT resolution, admin bootstrap. |
 | [`docs/multi-tenancy.md`](docs/multi-tenancy.md) | Tenant isolation, parent → child act-as, B2B vs B2C. |

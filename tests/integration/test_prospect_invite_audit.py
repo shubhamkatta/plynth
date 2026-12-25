@@ -104,3 +104,56 @@ async def test_a_tenant_cannot_see_product_scoped_rows_in_its_own_log(
     )
     assert r.status_code == 200, r.text
     assert r.json()["items"] == []
+
+
+@pytest.mark.asyncio
+async def test_platform_admin_can_read_product_scoped_audit_rows(
+    client: AsyncClient,
+) -> None:
+    """T-044: a null-tenant row is invisible to every tenant listing, so the
+    platform-admin product listing is the only place the trail is readable."""
+    await _admin_invite(client, "producta", "reader@example.com", plan_code="practice")
+
+    r = await client.get("/api/v1/admin/products/producta/audit", headers=ADMIN)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["total"] >= 1
+    assert any(item["action"] == "invite.create" for item in body["items"])
+
+    # The default view is the product-scoped (tenant-less) rows only; asking for
+    # every row of the product can only return the same or more.
+    every = await client.get(
+        "/api/v1/admin/products/producta/audit?include_tenant_rows=true", headers=ADMIN
+    )
+    assert every.json()["total"] >= body["total"]
+
+    # No admin token → refused; unknown product → 404.
+    assert (await client.get("/api/v1/admin/products/producta/audit")).status_code in (401, 403)
+    r404 = await client.get("/api/v1/admin/products/nope-nope/audit", headers=ADMIN)
+    assert r404.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_a_tenant_caller_cannot_use_the_product_audit_route(
+    client: AsyncClient,
+) -> None:
+    tok = await register_tenant(client, slug="auditpa", email="owner@auditpa.example.com")
+    r = await client.get("/api/v1/admin/products/producta/audit", headers=auth(tok))
+    assert r.status_code in (401, 403)
+
+
+@pytest.mark.asyncio
+async def test_a_product_settings_change_is_audited(client: AsyncClient) -> None:
+    """Flipping a product flag (e.g. `features.invite_only`) opens or closes
+    signup for everyone; it must leave a trail of what changed."""
+    r = await client.patch(
+        "/api/v1/admin/products/producta",
+        json={"settings": {"features": {"invite_only": False}}}, headers=ADMIN,
+    )
+    assert r.status_code == 200, r.text
+    rows = await _audit_rows("product.update")
+    assert len(rows) == 1
+    assert rows[0].tenant_id is None
+    assert rows[0].product_id == product_id("producta")
+    assert rows[0].diff["fields"] == ["settings"]
+    assert rows[0].diff["settings_patch"] == {"features": {"invite_only": False}}

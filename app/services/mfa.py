@@ -16,21 +16,32 @@ import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import throttle
-from app.core.exceptions import Conflict, RateLimited, Unauthorized, ValidationFailed
+from app.core.config import settings
+from app.core.exceptions import AppError, Conflict, RateLimited, Unauthorized, ValidationFailed
 from app.core.redis import get_redis
 from app.core.security import decode_token, issue_token
 from app.core.tenant import bypass_product, bypass_tenant
 from app.models.user import User
 from app.providers import notifications
-from app.schemas.auth import MfaChallengeRequired
+from app.schemas.auth import MfaChallengeRequired, MfaEnrollmentRequired
 from app.services import audit
 from app.services import auth as auth_svc
 
 log = structlog.get_logger("mfa")
 
+
+class MfaEmailUnavailable(AppError):
+    """Email-OTP MFA cannot be used right now. Typed so a client can act on it
+    (offer the authenticator app / support) instead of showing a bare 5xx."""
+    status_code = 503
+    code = "mfa_email_unavailable"
+
 MFA_OTP_KEY = "mfa:otp:{user_id}"
 MFA_OTP_TTL = 300
 MFA_OTP_COOLDOWN = 60
+#: Wrong guesses allowed per issued code. A 6-digit code has 1e6 values, so
+#: without a cap the per-minute rate limit alone would let a script walk it.
+MFA_OTP_MAX_ATTEMPTS = 5
 
 
 async def setup_totp(db: AsyncSession, *, user: User) -> tuple[str, str]:
@@ -58,6 +69,11 @@ async def setup_email(db: AsyncSession, *, user: User) -> None:
     MFA is NOT enabled until ``confirm_setup`` is called."""
     if user.mfa_method:
         raise Conflict("MFA is already enabled; disable it first")
+    if settings.email_provider == "ses" and settings.ses_sandbox:
+        raise MfaEmailUnavailable(
+            "email codes are not available yet — use an authenticator app",
+            details={"reason": "ses_sandbox", "fallback": "totp"},
+        )
     await _send_otp(user)
     await audit.record(
         db, action="user.mfa_email_setup", actor_user_id=user.id,
@@ -114,6 +130,64 @@ async def create_challenge(
         mfa_method=user.mfa_method,
         mfa_token=token,
         mfa_token_expires_at=exp,
+    )
+
+
+def create_enrollment_challenge(user: User) -> MfaEnrollmentRequired:
+    """Login succeeded on the password but the product requires MFA and the
+    user has none yet: hand back a short-lived token that can ONLY be used to
+    enrol a method (it is not a session)."""
+    token, _, exp = issue_token(
+        subject=user.id, tenant_id=user.tenant_id,
+        product_id=user.product_id, typ="mfa_enroll",
+    )
+    return MfaEnrollmentRequired(enroll_token=token, enroll_token_expires_at=exp)
+
+
+async def _user_from_enroll_token(db: AsyncSession, token: str) -> User:
+    import jwt
+
+    try:
+        payload = decode_token(token, expected_type="mfa_enroll")
+    except jwt.PyJWTError as exc:
+        raise Unauthorized(f"invalid enrolment token: {exc}") from exc
+    with bypass_product(), bypass_tenant():
+        user = await db.get(User, UUID(payload["sub"]))
+    if user is None or not user.is_active or user.deleted_at is not None:
+        raise Unauthorized("user inactive or missing")
+    return user
+
+
+async def enroll_totp(db: AsyncSession, *, enroll_token: str) -> tuple[str, str]:
+    user = await _user_from_enroll_token(db, enroll_token)
+    return await setup_totp(db, user=user)
+
+
+async def enroll_email(db: AsyncSession, *, enroll_token: str) -> None:
+    user = await _user_from_enroll_token(db, enroll_token)
+    await setup_email(db, user=user)
+
+
+async def confirm_enrollment(
+    db: AsyncSession,
+    *,
+    enroll_token: str,
+    method: str,
+    code: str,
+    user_agent: str | None = None,
+    ip_address: str | None = None,
+) -> tuple[User, str, str, datetime]:
+    """Confirm the first factor's code, then finish the login that began with
+    the password check."""
+    user = await _user_from_enroll_token(db, enroll_token)
+    try:
+        await confirm_setup(db, user=user, method=method, code=code)
+    except Unauthorized:
+        await _audit_mfa_failed(user, ip_address)
+        raise
+    return await auth_svc.complete_login(
+        db, user=user, user_agent=user_agent, ip_address=ip_address,
+        audit_diff={"mfa_method": method, "enrolled_at_login": True},
     )
 
 
@@ -219,9 +293,16 @@ def _verify_totp_code(user: User, code: str) -> None:
         raise Unauthorized("invalid TOTP code")
 
 
-async def _send_otp(user: User) -> None:
+def _otp_keys(namespace: str, user_id: UUID) -> tuple[str, str]:
+    """(code key, attempts key). The `mfa` namespace keeps its historical key."""
+    return f"{namespace}:otp:{user_id}", f"{namespace}:otp_tries:{user_id}"
+
+
+async def _send_otp(
+    user: User, *, namespace: str = "mfa", template: str = "mfa_otp",
+) -> None:
     redis = get_redis()
-    key = MFA_OTP_KEY.format(user_id=user.id)
+    key, tries_key = _otp_keys(namespace, user.id)
 
     ttl = await redis.ttl(key)
     if ttl > MFA_OTP_TTL - MFA_OTP_COOLDOWN:
@@ -230,17 +311,29 @@ async def _send_otp(user: User) -> None:
     code = f"{secrets.randbelow(1_000_000):06d}"
     code_hash = sha256(code.encode()).hexdigest()
     await redis.set(key, code_hash, ex=MFA_OTP_TTL)
+    await redis.delete(tries_key)
 
-    await notifications.send_email(
-        to=user.email,
-        template="mfa_otp",
-        context={"code": code, "expires_minutes": MFA_OTP_TTL // 60},
-    )
+    try:
+        await notifications.send_email(
+            to=user.email,
+            template=template,
+            context={"code": code, "expires_minutes": MFA_OTP_TTL // 60},
+        )
+    except notifications.EmailDeliveryFailed as exc:
+        # No code reached the user: drop it (so the cooldown does not block a
+        # retry) and say so, rather than claiming "code sent" or 5xx-ing.
+        await redis.delete(key)
+        log.warning("mfa.otp_undeliverable", user_id=str(user.id), reason=exc.code)
+        raise MfaEmailUnavailable(
+            "we could not send a code to your email — use your authenticator "
+            "app or contact support",
+            details={"reason": exc.code, "fallback": "totp"},
+        ) from exc
 
 
-async def _verify_otp(user: User, code: str) -> None:
+async def _verify_otp(user: User, code: str, *, namespace: str = "mfa") -> None:
     redis = get_redis()
-    key = MFA_OTP_KEY.format(user_id=user.id)
+    key, tries_key = _otp_keys(namespace, user.id)
     stored_hash = await redis.get(key)
     if not stored_hash:
         raise Unauthorized("verification code expired or not sent")
@@ -248,9 +341,17 @@ async def _verify_otp(user: User, code: str) -> None:
     code_hash = sha256(code.encode()).hexdigest()
     stored_str = stored_hash.decode() if isinstance(stored_hash, bytes) else stored_hash
     if not hmac.compare_digest(code_hash, stored_str):
+        tries = await redis.incr(tries_key)
+        if tries == 1:
+            await redis.expire(tries_key, MFA_OTP_TTL)
+        if tries >= MFA_OTP_MAX_ATTEMPTS:
+            await redis.delete(key)
+            await redis.delete(tries_key)
+            raise Unauthorized("too many wrong codes — request a new one")
         raise Unauthorized("invalid verification code")
 
     await redis.delete(key)
+    await redis.delete(tries_key)
 
 
 async def _audit_mfa_failed(user: User, ip_address: str | None) -> None:

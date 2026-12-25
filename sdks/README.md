@@ -14,7 +14,7 @@ Both SDKs:
 - Parse the platform's `{code, message, details}` error envelope into typed exceptions
 - Expose pluggable token storage (memory by default; opt-in file / browser stores; bring your own)
 
-Coverage: all 38 endpoints documented in [`docs/INTEGRATION.md`](../docs/INTEGRATION.md) § 6. The designed-but-not-yet-implemented Jobs and Storage APIs (`docs/ARCHITECTURE.md` § 6.2 / § 6.3) will land in 0.2.x once the server-side ships.
+Coverage: all 38 endpoints documented in [`docs/INTEGRATION.md`](../docs/INTEGRATION.md) § 6. The designed-but-not-yet-implemented Jobs and Storage APIs (`docs/architecture.md` § 6.2 / § 6.3) will land in 0.2.x once the server-side ships.
 
 ## Compatibility
 

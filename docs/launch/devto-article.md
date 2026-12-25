@@ -144,7 +144,7 @@ Sometimes the absence is the design.
 
 - **A frontend for your actual product.** Every frontend stack disagrees with every other; I'd rather get out of the way than ship a Next.js opinion that ages badly. The Electron admin is for managing the platform itself.
 - **Email and SMS sending.** Stubbed under `app/providers/notifications.py`. Plug Resend, Postmark, SES, Twilio — a forty-line driver. v0.2 ships a real default.
-- **Object storage.** The Storage API contract is spec'd in `docs/ARCHITECTURE.md` § 6.3 (KV + presigned-blob), but the S3 driver isn't in v0.1. Every team has an opinion about S3 vs R2 vs Backblaze; a forty-line driver beats a wrong default.
+- **Object storage.** The Storage API contract is spec'd in `docs/architecture.md` § 6.3 (KV + presigned-blob), but the S3 driver isn't in v0.1. Every team has an opinion about S3 vs R2 vs Backblaze; a forty-line driver beats a wrong default.
 - **Cross-product SSO.** Each product registration is independent by design — same email in two products mints two identities. SSO is built *on top* when your products are siblings in a suite; it doesn't belong in the layer that defines isolation.
 - **Search and analytics.** Keep this layer boring. Bolt them on outside.
 
@@ -162,7 +162,7 @@ Pick Plynth if you're shipping multiple SaaS products on shared infrastructure, 
 
 ## Where we are today
 
-v0.1.0 shipped on 2026-05-25. 173+ tests passing against a real Postgres + Redis in roughly seventeen seconds. MIT licensed. Batteries-included Electron admin under `apps/admin-electron/` for managing every product, tenant, user, plan, subscription, credit wallet, and audit row from one window. `docs/ARCHITECTURE.md` is the source of truth, with focused docs for multi-product, multi-tenancy, RBAC, billing, credits, and a deploy runbook for DigitalOcean ($6 droplet + Caddy + Backblaze B2 backups). OpenAPI 3.1 committed at `docs/openapi.json`; docs site at [shubhamkatta.github.io/plynth](https://shubhamkatta.github.io/plynth).
+v0.1.0 shipped on 2026-05-25. 173+ tests passing against a real Postgres + Redis in roughly seventeen seconds. MIT licensed. Batteries-included Electron admin under `apps/admin-electron/` for managing every product, tenant, user, plan, subscription, credit wallet, and audit row from one window. `docs/architecture.md` is the source of truth, with focused docs for multi-product, multi-tenancy, RBAC, billing, credits, and a deploy runbook for DigitalOcean ($6 droplet + Caddy + Backblaze B2 backups). OpenAPI 3.1 committed at `docs/openapi.json`; docs site at [shubhamkatta.github.io/plynth](https://shubhamkatta.github.io/plynth).
 
 A small set of `good first issue` tasks is open — onboarding polish, regression coverage for edge cases that exist in code but aren't yet asserted, doc patches, and a `make new-product <slug>` convenience target. List at [github.com/shubhamkatta/plynth/labels/good first issue](https://github.com/shubhamkatta/plynth/labels/good%20first%20issue).
 

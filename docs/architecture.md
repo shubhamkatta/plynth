@@ -583,7 +583,7 @@ from env vars / `.env`. Important keys:
 | `DEFAULT_TRIAL_DAYS` / `GRACE_PERIOD_DAYS` | lifecycle | 14 / 7 |
 | `INVITE_TTL_DAYS` | invite-token lifetime | 7 |
 | `PUBLIC_BASE_URL` | this API's public origin; fallback hosted invite-page link | `https://api.example.com` |
-| `EMAIL_PROVIDER` | `log` \| `ses` | `log` |
+| `EMAIL_PROVIDER` | `log` \| `ses` \| `smtp` | `log` |
 | `EMAIL_FROM_ADDRESS` | verified SES sender (required for `ses`) | — |
 | `AWS_REGION` / `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | SES; keys optional (default AWS credential chain) | `ap-south-1` / — |
 | `TRIAL_EXPIRY_BUFFER_DAYS` | days past `trial_end` before an unconverted `TRIAL` is `EXPIRED` | 1 |
@@ -606,6 +606,22 @@ Per-product config (`Product.settings JSONB`):
   self-signup too). Accepting an invite is unaffected and becomes the only way
   in — so an operator approves each prospect by issuing one. Default `false`
   keeps open signup the behaviour for every product that has not opted in.
+- `features.captcha` (bool, default `false`) — Cloudflare Turnstile on
+  `register`, `register-individual`, `login` and `password/forgot`. The client
+  sends the widget token in `X-Captcha-Token`; a missing/invalid token is
+  `400 captcha_failed`, an unreachable Cloudflare is `503 captcha_unavailable`
+  (fails closed). Needs `TURNSTILE_SECRET_KEY`; clients read the public
+  `TURNSTILE_SITE_KEY` from `GET /auth/security-config`.
+- `features.signup_email_verification` (bool, default `false`) — signup creates
+  the account inactive and returns `{verification_required, verification_token}`
+  instead of a TokenPair; `POST /auth/register/verify {verification_token, code}`
+  activates it and signs in (`/auth/register/resend` re-sends). Logging in to a
+  never-verified account restarts the step.
+- `features.mfa_required` (bool, default `false`) — a login with no MFA set up
+  returns `{mfa_enroll_required, enroll_token}`; the client calls
+  `POST /auth/mfa/enroll/{totp,email}` then `POST /auth/mfa/enroll/confirm` to
+  enrol and finish the login. With signup verification also on, the signup code
+  enrols email-code MFA in the same step. Email codes allow 5 wrong guesses.
 - (future) `features.allow_jobs` (bool, default `true`)
 - (future) `storage.max_collections`, `storage.max_value_bytes`
 
@@ -870,7 +886,7 @@ arq workers execute it via type-registered handlers, the UI polls (or
 streams) for status.
 
 **Status:** designed below; implementer must match this contract.
-Tracking: open a task `Implement Jobs API per docs/ARCHITECTURE.md § 6.2`.
+Tracking: open a task `Implement Jobs API per docs/architecture.md § 6.2`.
 
 #### 6.2.1 Data model (target)
 

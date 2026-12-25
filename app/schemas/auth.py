@@ -86,6 +86,59 @@ class MfaChallengeRequired(BaseModel):
     mfa_token_expires_at: datetime
 
 
+class MfaEnrollmentRequired(BaseModel):
+    """Returned by login when the product requires MFA and this user has not
+    set it up yet. The client walks the user through
+    `POST /auth/mfa/enroll/{totp,email}` then `POST /auth/mfa/enroll/confirm`,
+    which finishes the login."""
+    mfa_enroll_required: bool = True
+    enroll_token: str
+    enroll_token_expires_at: datetime
+    methods: list[str] = ["totp", "email"]
+
+
+class SignupVerificationRequired(BaseModel):
+    """Returned by register (and by login for a never-verified account) when
+    the product requires a signup email code. The account is inactive until
+    `POST /auth/register/verify` accepts the emailed code."""
+    verification_required: bool = True
+    verification_token: str
+    verification_token_expires_at: datetime
+    email: str
+
+
+class VerifySignupRequest(BaseModel):
+    verification_token: str
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+class ResendSignupRequest(BaseModel):
+    verification_token: str
+
+
+class EnrollStartRequest(BaseModel):
+    enroll_token: str
+
+
+class EnrollConfirmRequest(BaseModel):
+    enroll_token: str
+    method: str = Field(pattern=r"^(totp|email)$")
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+class CaptchaConfig(BaseModel):
+    provider: str
+    site_key: str
+
+
+class SecurityConfigResponse(BaseModel):
+    """Public, per-product. Lets a client render the right controls without
+    hard-coding which protections a product has switched on."""
+    captcha: CaptchaConfig | None = None
+    mfa_required: bool = False
+    signup_email_verification: bool = False
+
+
 class MeResponse(BaseModel):
     id: UUID
     product_id: UUID

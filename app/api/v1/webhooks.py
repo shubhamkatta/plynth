@@ -78,6 +78,27 @@ def _extract_provider_subscription_id(data: dict[str, Any]) -> str | None:
     return data.get("subscription_id") or data.get("id")
 
 
+def _flatten_invoice(data: dict[str, Any]) -> dict[str, Any]:
+    """Normalise an invoice event payload to the flat Stripe/mock shape.
+
+    Razorpay nests the entity (``{"invoice": {"entity": {...}}}``) and names the
+    subscription key ``subscription_id``, the timestamp ``created_at`` and the
+    due date ``expire_by``; Stripe and the mock driver already send the flat
+    shape, which passes through untouched. Amounts are minor units in both.
+    """
+    inv = data.get("invoice")
+    entity = inv.get("entity") if isinstance(inv, dict) else None
+    if not isinstance(entity, dict):
+        return data
+    created = entity.get("created_at") or 0
+    return {
+        **entity,
+        "subscription": entity.get("subscription_id") or entity.get("subscription"),
+        "created": created,
+        "due_date": entity.get("expire_by") or created,
+    }
+
+
 @router.post("/billing", status_code=status.HTTP_200_OK)
 async def billing_webhook(
     request: Request,
@@ -130,7 +151,7 @@ async def billing_webhook(
         # because the mock driver — the one the test suite and the Postman
         # collection use — emits these same names.
         if event.type in ("invoice.payment_succeeded", "invoice.paid"):
-            data = event.data
+            data = _flatten_invoice(event.data)
             sub = await db.scalar(
                 select(Subscription).where(
                     Subscription.provider_subscription_id == data.get("subscription")
@@ -163,7 +184,7 @@ async def billing_webhook(
         # Stripe/mock only — see the block comment above. Razorpay signals a
         # failed charge through `subscription.pending` / `.halted`.
         elif event.type == "invoice.payment_failed":
-            data = event.data
+            data = _flatten_invoice(event.data)
             sub = await db.scalar(
                 select(Subscription).where(
                     Subscription.provider_subscription_id == data.get("subscription")

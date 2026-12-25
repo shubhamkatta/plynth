@@ -41,7 +41,7 @@ Demo + 5-min quickstart: https://shubhamkatta.github.io/plynth/
 Source: https://github.com/shubhamkatta/plynth
 Roadmap input wanted (v0.2): https://github.com/shubhamkatta/plynth/discussions
 
-If you've built or shipped multi-tenant SaaS, I'd love to hear what we got right and wrong — the design decisions in docs/ARCHITECTURE.md are the part I most want pressure-tested.
+If you've built or shipped multi-tenant SaaS, I'd love to hear what we got right and wrong — the design decisions in docs/architecture.md are the part I most want pressure-tested.
 
 ## Variant: a shorter 600-char version
 

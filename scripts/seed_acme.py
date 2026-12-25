@@ -81,8 +81,15 @@ AI_FEATURE_KEY = "ai_messages"
 # message the therapist sends from the inbox). Acme calls
 # `POST /credits/service/consume` against this wallet; without a wallet the
 # consume 404s (`credit._lock_wallet`), so every plan that can send WhatsApp
-# must grant it (see `_ensure_plans` + `_backfill_wa_wallets`).
+# must grant it (see `_ensure_plans` + `_backfill_wallets`).
 WA_FEATURE_KEY = "wa_messages"
+
+# Voice dictation is metered in whole minutes of audio. Tiers without the
+# `voice_notes` component carry no value (the product refuses them first).
+DICTATION_FEATURE_KEY = "dictation_minutes"
+
+# Questions put to the in-app assistant (gated by the `ai_assistant` component).
+ASSISTANT_FEATURE_KEY = "assistant_messages"
 
 # --------------------------------------------------------------------------
 # Plan catalog. Prices are per-region on the marketing site; plynth stores a
@@ -164,6 +171,8 @@ PLANS: list[dict] = [
         # Monthly allowance (refilled by the credit refill sweep, also on yearly plans).
         # Essentials 500 per Acme sizing (~3 credits/session, 60-100 sessions/mo).
         "wa_messages": Decimal("1000"),
+        "dictation_minutes": Decimal("300"),
+        "assistant_messages": Decimal("300"),
         "provider_refs": {"razorpay": "plan_TNZwgi92BT1iCQ"},  # live monthly
     },
     {
@@ -178,6 +187,8 @@ PLANS: list[dict] = [
         # Monthly allowance (refilled by the credit refill sweep, also on yearly plans).
         # Essentials 500 per Acme sizing (~3 credits/session, 60-100 sessions/mo).
         "wa_messages": Decimal("1000"),
+        "dictation_minutes": Decimal("300"),
+        "assistant_messages": Decimal("300"),
         "provider_refs": {"razorpay": "plan_TNZwhu3TVqwUBX"},  # live annual
     },
     {
@@ -192,6 +203,8 @@ PLANS: list[dict] = [
         # Monthly allowance (refilled by the credit refill sweep, also on yearly plans).
         # Essentials 500 per Acme sizing (~3 credits/session, 60-100 sessions/mo).
         "wa_messages": Decimal("3000"),
+        "dictation_minutes": Decimal("1000"),
+        "assistant_messages": Decimal("1000"),
         "provider_refs": {"razorpay": "plan_TNZwh4slGhczxl"},  # live monthly
     },
     {
@@ -206,6 +219,8 @@ PLANS: list[dict] = [
         # Monthly allowance (refilled by the credit refill sweep, also on yearly plans).
         # Essentials 500 per Acme sizing (~3 credits/session, 60-100 sessions/mo).
         "wa_messages": Decimal("3000"),
+        "dictation_minutes": Decimal("1000"),
+        "assistant_messages": Decimal("1000"),
         "provider_refs": {"razorpay": "plan_TNZwiM5Lygue7N"},  # live annual
     },
     {
@@ -273,6 +288,8 @@ COMPONENTS: list[dict] = [
      "description": "AI front desk: triage, drafts, reminders.", "required_plan_codes": _PRACTICE_UP},
     {"code": "voice_notes", "name": "Voice Notes",
      "description": "Dictated / transcribed session notes.", "required_plan_codes": _PRACTICE_UP},
+    {"code": "ai_assistant", "name": "Assistant",
+     "description": "Ask questions about your practice in chat.", "required_plan_codes": _PRACTICE_UP},
     {"code": "payment_followups", "name": "Payment Follow-ups",
      "description": "Automated payment links + nudges.", "required_plan_codes": _PRACTICE_UP},
     {"code": "weekly_digest", "name": "Weekly Digest",
@@ -341,7 +358,9 @@ async def _ensure_plans(db: AsyncSession, product_id: UUID) -> dict[str, Plan]:
 
             # Ensure each metered PlanFeature (ai_messages, wa_messages)
             # carries the right grant. A None spec value = unmetered/no grant.
-            for feature_key in (AI_FEATURE_KEY, WA_FEATURE_KEY):
+            for feature_key in (
+                AI_FEATURE_KEY, WA_FEATURE_KEY, DICTATION_FEATURE_KEY, ASSISTANT_FEATURE_KEY,
+            ):
                 grant = spec.get(feature_key)
                 if grant is None:
                     continue
@@ -370,7 +389,7 @@ async def _ensure_plans(db: AsyncSession, product_id: UUID) -> dict[str, Plan]:
 
 
 async def _ensure_components(db: AsyncSession, product_id: UUID) -> None:
-    """Create the 9 entitlement components with plan gating. Idempotent —
+    """Create the entitlement components with plan gating. Idempotent —
     updates required_plan_codes on re-run."""
     existing = {
         c.code: c
@@ -457,13 +476,13 @@ async def _ensure_dev_subscription(
     return sub
 
 
-async def _backfill_wa_wallets(db: AsyncSession, *, product_id: UUID) -> int:
-    """Grant the `wa_messages` allotment to tenants that subscribed BEFORE the
-    plan carried it. Plan credits otherwise only grant on trial start /
-    purchase / plan change / renewal, so existing tenants would have no wallet
-    and Acme's send-metering would 404. Idempotent: the reference is stable
-    per (subscription, plan), so re-runs never double-grant. Returns the number
-    of subscriptions examined."""
+async def _backfill_wallets(db: AsyncSession, *, product_id: UUID) -> int:
+    """Create the metered wallets for tenants that subscribed BEFORE their plan
+    carried them. Plan credits otherwise only grant on trial start / purchase /
+    plan change / renewal, so existing tenants would have no wallet and consume
+    would 404. A zero allowance creates an empty wallet. An existing wallet is
+    never topped up here, except `wa_messages`, whose stable per-(subscription,
+    plan) reference already makes a re-run a no-op. Returns the grants made."""
     n = 0
     with bypass_product(), bypass_tenant():
         subs = (
@@ -481,18 +500,28 @@ async def _backfill_wa_wallets(db: AsyncSession, *, product_id: UUID) -> int:
             )
             if plan is None:
                 continue
-            feat = next(
-                (f for f in plan.features if f.feature_key == WA_FEATURE_KEY), None
-            )
-            if feat is None or not feat.credit_amount or feat.credit_amount <= 0:
-                continue
-            await credit_svc.grant(
-                db, tenant_id=sub.tenant_id, product_id=product_id,
-                feature_key=WA_FEATURE_KEY, amount=Decimal(feat.credit_amount),
-                reason=f"plan:{plan.code}",
-                reference=f"backfill:{sub.id}:{plan.code}:{WA_FEATURE_KEY}",
-            )
-            n += 1
+            for feat in plan.features:
+                key = feat.feature_key
+                if key not in (
+                    AI_FEATURE_KEY, WA_FEATURE_KEY, DICTATION_FEATURE_KEY, ASSISTANT_FEATURE_KEY,
+                ):
+                    continue
+                if feat.credit_amount is None:
+                    continue
+                if key != WA_FEATURE_KEY and await db.scalar(
+                    select(CreditWallet.id).where(
+                        CreditWallet.tenant_id == sub.tenant_id,
+                        CreditWallet.feature_key == key,
+                    )
+                ):
+                    continue
+                await credit_svc.grant(
+                    db, tenant_id=sub.tenant_id, product_id=product_id,
+                    feature_key=key, amount=Decimal(feat.credit_amount),
+                    reason=f"plan:{plan.code}",
+                    reference=f"backfill:{sub.id}:{plan.code}:{key}",
+                )
+                n += 1
     return n
 
 
@@ -544,8 +573,8 @@ async def main() -> None:
 
         plans = await _ensure_plans(db, product.id)
         await _ensure_components(db, product.id)
-        backfilled = await _backfill_wa_wallets(db, product_id=product.id)
-        log.info("seed_acme.wa_backfill", subscriptions=backfilled)
+        backfilled = await _backfill_wallets(db, product_id=product.id)
+        log.info("seed_acme.wallet_backfill", grants=backfilled)
 
         if tenant is None:
             log.warning(

@@ -13,6 +13,7 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.client_ip import client_ip
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.exceptions import Forbidden, NotFound, Unauthorized, ValidationFailed
@@ -177,7 +178,7 @@ def _log_platform_admin_auth(request: Request, *, via: str, product_id: UUID | N
     log.warning(
         "platform_admin.authenticated",
         via=via,
-        ip=request.client.host if request.client else None,
+        ip=client_ip(request),
         method=request.method,
         path=request.url.path,
         product_id=str(product_id) if product_id else None,
@@ -386,7 +387,7 @@ async def require_platform_admin(
     if not is_platform_admin_token(x_platform_admin_token):
         log.warning(
             "platform_admin.rejected",
-            ip=request.client.host if request.client else None,
+            ip=client_ip(request),
             method=request.method,
             path=request.url.path,
         )
@@ -419,9 +420,8 @@ def require_service_token(
     ) -> _ProductServiceToken:
         if not x_service_token:
             raise Unauthorized("missing X-Service-Token header")
-        client_ip = request.client.host if request.client else None
         token = await svc_token.authenticate(
-            db, raw=x_service_token, required_scope=scope, client_ip=client_ip,
+            db, raw=x_service_token, required_scope=scope, client_ip=client_ip(request),
         )
         # If a product slug is present, it must match the token's product.
         # Defence in depth — catches the case where a copy/paste mismatch

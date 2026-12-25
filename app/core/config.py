@@ -154,6 +154,13 @@ class Settings(BaseSettings):
 
     # Rate limit
     rate_limit_per_minute: int = 120
+    # How many reverse proxies sit in front of this app (the one that opens the
+    # TCP connection counts). 0 = trust nothing: X-Forwarded-For is ignored and
+    # the client IP is the TCP peer. See app/core/client_ip.py. Behind Caddy
+    # alone set 1; behind Cloudflare -> Caddy (Caddy configured to trust
+    # Cloudflare) set 2. Left at 0 behind a proxy, every client shares the
+    # proxy's address (one rate-limit bucket, useless audit IPs).
+    trusted_proxy_count: int = Field(default=0, ge=0, le=10)
 
     # Platform admin (for /admin/products bootstrap). Generate with `openssl rand -hex 32`.
     platform_admin_token: str = ""

@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.client_ip import client_ip
 from app.core.database import get_db
 from app.core.dependencies import CurrentUser
 from app.schemas.auth import TokenPair
@@ -68,7 +69,7 @@ async def mfa_verify(
         mfa_token=payload.mfa_token,
         code=payload.code,
         user_agent=request.headers.get("user-agent"),
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_ip(request),
     )
     return TokenPair(access_token=access, refresh_token=refresh, expires_at=exp)
 

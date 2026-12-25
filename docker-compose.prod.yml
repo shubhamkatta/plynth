@@ -51,6 +51,9 @@ services:
       APP_ENV: production
       APP_DEBUG: "false"
       APP_LOG_LEVEL: INFO
+      # Caddy is the only proxy the app sees (Caddyfile.example does not trust
+      # Cloudflare, so Caddy rewrites X-Forwarded-For to the Cloudflare edge IP).
+      TRUSTED_PROXY_COUNT: "1"
 
   worker:
     restart: unless-stopped

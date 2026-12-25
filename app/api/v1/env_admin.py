@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, Path, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.client_ip import client_ip
 from app.core.database import get_db
 from app.core.dependencies import require_platform_admin
 from app.core.exceptions import NotFound, ValidationFailed
@@ -196,7 +197,7 @@ async def reveal_env_var(
         key=key,
         actor_user_id=None,  # platform-admin reveal — no user JWT
         reason=reason,
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_ip(request),
     )
     return EnvVarDetail(
         key=row.key,

@@ -1,6 +1,7 @@
 """Sliding-window rate limit backed by Redis.
 
-Keyed by client IP (or X-Forwarded-For if behind a trusted proxy) + route.
+Keyed by client IP + route. The IP comes from `app.core.client_ip`, which
+ignores X-Forwarded-For unless TRUSTED_PROXY_COUNT says how many proxies to trust.
 For per-tenant limits, swap the key builder to include `tenant_id`.
 
 Fails open if Redis is unreachable — better to serve traffic than to outage
@@ -15,6 +16,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
+from app.core.client_ip import client_ip
 from app.core.config import settings
 from app.core.redis import get_redis
 
@@ -24,9 +26,7 @@ log = structlog.get_logger("rate_limit")
 
 
 def _client_key(request: Request) -> str:
-    fwd = request.headers.get("X-Forwarded-For")
-    ip = fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "anon")
-    return f"rl:{ip}:{request.url.path}"
+    return f"rl:{client_ip(request) or 'anon'}:{request.url.path}"
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):

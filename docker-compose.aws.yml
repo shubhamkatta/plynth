@@ -23,6 +23,11 @@ x-app: &app
     APP_ENV: production
     APP_DEBUG: "false"
     APP_LOG_LEVEL: INFO
+    # Caddy (Caddyfile.aws) is the one proxy in front of the API. Without this
+    # every client looks like Caddy's container IP: one shared rate-limit
+    # bucket and useless audit IPs. Behind Cloudflare too, set 2 AND teach
+    # Caddy to trust Cloudflare (see Caddyfile.example).
+    TRUSTED_PROXY_COUNT: "1"
   logging:
     driver: json-file
     options: { max-size: "10m", max-file: "3" }

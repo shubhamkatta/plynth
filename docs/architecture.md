@@ -588,6 +588,7 @@ from env vars / `.env`. Important keys:
 | `AWS_REGION` / `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | SES; keys optional (default AWS credential chain) | `ap-south-1` / — |
 | `TRIAL_EXPIRY_BUFFER_DAYS` | days past `trial_end` before an unconverted `TRIAL` is `EXPIRED` | 1 |
 | `RATE_LIMIT_PER_MINUTE` | per IP / per path | 120 |
+| `TRUSTED_PROXY_COUNT` | reverse proxies in front of the API (the one opening the TCP connection counts). `0` ignores `X-Forwarded-For` and uses the TCP peer; `N` takes the Nth-from-right entry of `XFF + [peer]`. Used by the rate limiter, audit `actor_ip` and login-failure logs via `app/core/client_ip.py`. Caddy alone (`Caddyfile.aws`) → `1`; Cloudflare→Caddy with Caddy trusting Cloudflare → `2` | `0` |
 | `PLATFORM_ADMIN_TOKEN` | shared secret for `/admin/*`. In production, if set it must be ≥32 chars and not a default, else startup is refused | unset → 403 |
 | `ENV_ENCRYPTION_KEY` | env-var vault key (urlsafe-b64, 32 bytes). **Required when `APP_ENV=production`** (startup refused if unset) | unset → vault 503 (non-prod) |
 | `CORS_ORIGINS` | list[str] of allowed origins | `[]` |

@@ -27,6 +27,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.core.client_ip import client_ip
 from app.core.exceptions import AppError
 
 log = structlog.get_logger("error")
@@ -40,7 +41,7 @@ def _ctx(request: Request) -> dict[str, Any]:
     return {
         "method": request.method,
         "path": request.url.path,
-        "client": request.client.host if request.client else None,
+        "client": client_ip(request),
     }
 
 

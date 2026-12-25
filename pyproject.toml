@@ -22,7 +22,6 @@ dependencies = [
     "structlog>=24.4",
     "python-multipart>=0.0.20",
     "email-validator>=2.2",
-    "orjson>=3.10",
     "tenacity>=9.0",
     "stripe>=11.4",
     "pyotp>=2.9",

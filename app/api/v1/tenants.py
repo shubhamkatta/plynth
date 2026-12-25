@@ -120,6 +120,20 @@ async def create_child_tenant(
     return tenant
 
 
+def _manageable_or_404(tenant: Tenant | None, user: CurrentUser) -> Tenant:
+    """A caller may modify only their effective tenant or a direct child of it
+    (the same reach as act-as). Anything else, including other root tenants in
+    the same product, is reported as not found. Platform admin is exempt."""
+    if tenant is None or tenant.product_id != user.product_id:
+        raise NotFound("tenant not found")
+    if getattr(user, "is_platform_admin", False):
+        return tenant
+    tid = current_tenant_id() or user.tenant_id
+    if tenant.id != tid and tenant.parent_id != tid:
+        raise NotFound("tenant not found")
+    return tenant
+
+
 @router.patch("/{tenant_id}", response_model=TenantResponse,
               dependencies=[Depends(require_permission("tenants:write"))])
 async def update_tenant(
@@ -128,9 +142,7 @@ async def update_tenant(
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> Tenant:
-    tenant = await db.get(Tenant, tenant_id)
-    if tenant is None or tenant.product_id != user.product_id:
-        raise NotFound("tenant not found")
+    tenant = _manageable_or_404(await db.get(Tenant, tenant_id), user)
     changes = payload.model_dump(exclude_unset=True)
     for k, v in changes.items():
         setattr(tenant, k, v)
@@ -175,9 +187,7 @@ async def list_children(
 async def deactivate(
     tenant_id: UUID, user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]
 ) -> Tenant:
-    tenant = await db.get(Tenant, tenant_id)
-    if tenant is None or tenant.product_id != user.product_id:
-        raise NotFound("tenant not found")
+    _manageable_or_404(await db.get(Tenant, tenant_id), user)
     return await tenant_svc.set_status(
         db, tenant_id=tenant_id, status=TenantStatus.DEACTIVATED, actor_user_id=actor_id(user)
     )
@@ -188,9 +198,7 @@ async def deactivate(
 async def activate(
     tenant_id: UUID, user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]
 ) -> Tenant:
-    tenant = await db.get(Tenant, tenant_id)
-    if tenant is None or tenant.product_id != user.product_id:
-        raise NotFound("tenant not found")
+    _manageable_or_404(await db.get(Tenant, tenant_id), user)
     return await tenant_svc.set_status(
         db, tenant_id=tenant_id, status=TenantStatus.ACTIVE, actor_user_id=actor_id(user)
     )

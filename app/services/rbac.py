@@ -202,6 +202,86 @@ def _matches(granted: str, required: str) -> bool:
     return (g_res in ("*", r_res)) and (g_act in ("*", r_act))
 
 
+# Permissions that confer *authority over other people's access* (or money),
+# as opposed to ordinary working capabilities. A role carrying any of these,
+# or any wildcard, can only be handed out by someone who holds the same codes.
+# Ordinary codes (note:read, booking:create...) are deliberately NOT limited:
+# a clinic_admin must be able to invite a practitioner whose role reads notes
+# the admin cannot.
+GRANT_AUTHORITY_CODES = frozenset({
+    "roles:write", "users:write", "users:delete", "users:activate",
+    "tenants:write", "tenants:act_as_child", "credits:grant",
+})
+
+
+def _is_authority_code(code: str) -> bool:
+    res, act = code.split(":", 1)
+    return res == "*" or act == "*" or code in GRANT_AUTHORITY_CODES
+
+
+async def ensure_can_grant_codes(
+    db: AsyncSession, actor: User, codes: Iterable[str]
+) -> None:
+    """Refuse privilege escalation: `actor` may only hand out authority
+    permissions (wildcards, role/user/tenant management, credit grants) that
+    they hold themselves, in their current tenant scope. Platform admin
+    (the transient `is_platform_admin` user) is exempt."""
+    from app.core.exceptions import Forbidden
+
+    if getattr(actor, "is_platform_admin", False):
+        return
+    needed = sorted({c for c in codes if _is_authority_code(c)})
+    if not needed:
+        return
+    held = await list_user_permission_codes(db, actor)
+    missing = [c for c in needed if not any(_matches(g, c) for g in held)]
+    if missing:
+        raise Forbidden(
+            "cannot grant permissions you do not hold: " + ", ".join(missing)
+        )
+
+
+async def ensure_can_grant_roles(
+    db: AsyncSession, actor: User, *, role_ids: Iterable[UUID]
+) -> None:
+    ids = list(role_ids)
+    if not ids or getattr(actor, "is_platform_admin", False):
+        return
+    codes = (
+        await db.scalars(
+            select(Permission.code)
+            .join(RolePermission, RolePermission.permission_id == Permission.id)
+            .where(RolePermission.role_id.in_(ids))
+        )
+    ).all()
+    await ensure_can_grant_codes(db, actor, codes)
+
+
+async def ensure_can_grant_role_names(
+    db: AsyncSession,
+    actor: User,
+    *,
+    names: Iterable[str],
+    product_id: UUID,
+    tenant_id: UUID | None,
+) -> None:
+    """Same check by role name (system roles + the tenant's custom roles).
+    Unknown names are ignored here; the callers already 404 on them."""
+    wanted = list(names) or ["member"]
+    if getattr(actor, "is_platform_admin", False):
+        return
+    ids = (
+        await db.scalars(
+            select(Role.id).where(
+                Role.name.in_(wanted),
+                Role.product_id == product_id,
+                (Role.tenant_id == tenant_id) | (Role.tenant_id.is_(None)),
+            )
+        )
+    ).all()
+    await ensure_can_grant_roles(db, actor, role_ids=ids)
+
+
 async def ensure_permission_catalog(db: AsyncSession) -> dict[str, Permission]:
     """Permissions are GLOBAL across products. Idempotent."""
     existing: dict[str, Permission] = {

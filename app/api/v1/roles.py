@@ -12,6 +12,7 @@ from app.core.exceptions import Conflict, Forbidden, NotFound
 from app.core.tenant import current_tenant_id
 from app.models.permission import Permission, RolePermission
 from app.models.role import Role
+from app.models.tenant import Tenant
 from app.models.user import User
 from app.schemas.role import AssignRoleRequest, RoleCreate, RoleResponse, RoleUpdate
 from app.services import audit, rbac
@@ -50,6 +51,8 @@ async def list_roles(
 async def create_role(
     payload: RoleCreate, user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]
 ) -> RoleResponse:
+    # No minting a role (then assigning it) with authority you don't hold.
+    await rbac.ensure_can_grant_codes(db, user, payload.permission_codes)
     async with audit.audit_action(
         db, action="role.create", actor_user_id=actor_id(user),
         resource_type="role", diff={"name": payload.name},
@@ -105,12 +108,21 @@ async def update_role(
     role = await db.scalar(
         select(Role)
         .options(selectinload(Role.permissions).selectinload(RolePermission.permission))
-        .where(Role.id == role_id, Role.product_id == user.product_id)
+        .where(
+            Role.id == role_id,
+            Role.product_id == user.product_id,
+            # Only this tenant's own custom roles (system roles are rejected
+            # just below); another tenant's roles are simply not found.
+            (Role.tenant_id == (current_tenant_id() or user.tenant_id))
+            | (Role.tenant_id.is_(None)),
+        )
     )
     if role is None:
         raise NotFound("role not found")
     if role.is_system:
         raise Forbidden("system roles are immutable")
+    if payload.permission_codes is not None:
+        await rbac.ensure_can_grant_codes(db, user, payload.permission_codes)
 
     changes = payload.model_dump(exclude_unset=True)
     async with audit.audit_action(
@@ -146,13 +158,38 @@ async def assign(
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> None:
-    # Both user + role must be in the actor's product.
+    # The target user must be in the actor's *effective tenant*, and the role
+    # a system role or one of that tenant's own (db.get applies no tenant
+    # filter, so every check is explicit). Platform admin is exempt.
+    tid = current_tenant_id() or user.tenant_id
+    is_admin = getattr(user, "is_platform_admin", False)
     target_user = await db.get(User, payload.user_id)
-    if target_user is None or target_user.product_id != user.product_id:
+    if (
+        target_user is None
+        or target_user.product_id != user.product_id
+        or (not is_admin and target_user.tenant_id != tid)
+    ):
         raise NotFound("user not found in this product")
     target_role = await db.get(Role, payload.role_id)
-    if target_role is None or target_role.product_id != user.product_id:
+    if (
+        target_role is None
+        or target_role.product_id != user.product_id
+        or (
+            not is_admin
+            and target_role.tenant_id is not None
+            and target_role.tenant_id != tid
+        )
+    ):
         raise NotFound("role not found in this product")
+    if payload.scope_tenant_id is not None and not is_admin:
+        scope = await db.get(Tenant, payload.scope_tenant_id)
+        if (
+            scope is None
+            or scope.product_id != user.product_id
+            or (scope.id != tid and scope.parent_id != tid)
+        ):
+            raise NotFound("scope tenant not found")
+    await rbac.ensure_can_grant_roles(db, user, role_ids=[target_role.id])
 
     async with audit.audit_action(
         db, action="role.assign", actor_user_id=actor_id(user),

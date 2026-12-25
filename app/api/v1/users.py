@@ -15,6 +15,7 @@ from app.models.user import User
 from app.schemas.invite import InviteCreate, InviteResponse
 from app.schemas.user import InviteUserResponse, UserInvite, UserResponse, UserUpdate
 from app.services import invite as invite_svc
+from app.services import rbac
 from app.services import user as user_svc
 
 router = APIRouter()
@@ -52,6 +53,9 @@ async def invite(
     payload: UserInvite, user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]
 ) -> InviteUserResponse:
     tid = current_tenant_id() or user.tenant_id
+    await rbac.ensure_can_grant_role_names(
+        db, user, names=payload.role_codes, product_id=user.product_id, tenant_id=tid,
+    )
     new_user, password = await user_svc.invite_user(
         db,
         product_id=user.product_id,
@@ -83,6 +87,9 @@ async def create_invite(
     """Email a tokenised invite for a teammate to join the caller's tenant.
     The invitee sets their own password via `POST /auth/invites/accept`."""
     tid = current_tenant_id() or user.tenant_id
+    await rbac.ensure_can_grant_role_names(
+        db, user, names=payload.role_codes, product_id=user.product_id, tenant_id=tid,
+    )
     invite, link = await invite_svc.create_invite(
         db, product_id=user.product_id, kind=INVITE_KIND_JOIN_TENANT, tenant_id=tid,
         email=payload.email, full_name=payload.full_name, role_codes=payload.role_codes,

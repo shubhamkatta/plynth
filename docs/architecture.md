@@ -1174,7 +1174,7 @@ pst_<32-hex>     ← 44 chars total, shell-safe, no padding
 
 #### Authentication paths
 
-- Admin endpoints: `require_platform_admin` dep — reuses the platform admin token from `PLATFORM_ADMIN_TOKEN`.
+- Admin endpoints: `require_platform_admin` dep — reuses the platform admin token from `PLATFORM_ADMIN_TOKEN`. The token is compared in constant time (`security.is_platform_admin_token`), and every authentication logs a structured `platform_admin.authenticated` warning (client IP, method, path, product; never the token). Rejections log `platform_admin.rejected`.
 - Product runtime: `require_service_token("env:read")` dep — implements:
   1. Hash the bearer.
   2. Look up by `token_hash`. Miss / revoked / expired → 401 `unauthorized`.

@@ -6,6 +6,7 @@ should additionally be tracked server-side (see `app/services/auth.py`) so they
 can be revoked on logout/password-change.
 """
 
+import hmac
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID, uuid4
@@ -37,6 +38,26 @@ def verify_password(password: str, hashed: str) -> bool:
 
 def needs_rehash(hashed: str) -> bool:
     return _hasher.check_needs_rehash(hashed)
+
+
+# --- shared secrets ------------------------------------------------------------
+
+def constant_time_equals(candidate: str | None, expected: str | None) -> bool:
+    """Timing-safe string comparison for shared secrets (admin / service tokens).
+
+    Compares UTF-8 bytes with `hmac.compare_digest` (a `str` argument with
+    non-ASCII characters would raise TypeError, turning a bad header into a
+    500). An unset/empty side never matches, so an unconfigured secret can't
+    be "satisfied" by an empty header.
+    """
+    if not candidate or not expected:
+        return False
+    return hmac.compare_digest(candidate.encode("utf-8"), expected.encode("utf-8"))
+
+
+def is_platform_admin_token(candidate: str | None) -> bool:
+    """True iff `candidate` equals the configured PLATFORM_ADMIN_TOKEN."""
+    return constant_time_equals(candidate, settings.platform_admin_token)
 
 
 # --- jwt ---------------------------------------------------------------------

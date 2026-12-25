@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.exceptions import Forbidden, NotFound, Unauthorized, ValidationFailed
-from app.core.security import decode_token
+from app.core.security import decode_token, is_platform_admin_token
 from app.core.tenant import (
     bypass_product,
     bypass_tenant,
@@ -31,6 +31,8 @@ from app.services import product as product_svc
 
 if TYPE_CHECKING:
     from app.models.service_token import ProductServiceToken
+
+log = structlog.get_logger("platform_admin")
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.api_prefix}/auth/login", auto_error=False)
 
@@ -164,7 +166,26 @@ async def _resolve_act_as(
 
 # --- auth ----------------------------------------------------------------------
 
+def _log_platform_admin_auth(request: Request, *, via: str, product_id: UUID | None) -> None:
+    """Loud, structured record of every platform-admin authentication.
+
+    The token grants `*:*` over every product and tenant, so each use is
+    logged at WARNING with the client IP and the route. The token itself is
+    never logged. (A synthetic admin has no `users` row, so this is a log
+    event rather than an `audit_log` row, whose actor FK needs a real user.)
+    """
+    log.warning(
+        "platform_admin.authenticated",
+        via=via,
+        ip=request.client.host if request.client else None,
+        method=request.method,
+        path=request.url.path,
+        product_id=str(product_id) if product_id else None,
+    )
+
+
 async def get_current_user(
+    request: Request,
     token: Annotated[str | None, Depends(oauth2_scheme)],
     db: Annotated[AsyncSession, Depends(get_db)],
     header_pid: ResolvedProduct,
@@ -181,11 +202,8 @@ async def get_current_user(
     # X-Acting-Tenant-Slug to operate inside a child tenant. This makes the
     # PLATFORM_ADMIN_TOKEN a true super-user across every tenant-scoped route,
     # not just /admin/products.
-    if (
-        x_platform_admin_token
-        and settings.platform_admin_token
-        and x_platform_admin_token == settings.platform_admin_token
-    ):
+    if is_platform_admin_token(x_platform_admin_token):
+        _log_platform_admin_auth(request, via="get_current_user", product_id=header_pid)
         if header_pid is None:
             raise ValidationFailed(
                 "platform admin calls require X-Product-Slug header to scope the operation"
@@ -360,12 +378,20 @@ async def get_idempotency_key(
 # --- platform admin -------------------------------------------------------------
 
 async def require_platform_admin(
+    request: Request,
     x_platform_admin_token: Annotated[str | None, Header(alias="X-Platform-Admin-Token")] = None,
 ) -> None:
     if not settings.platform_admin_token:
         raise Forbidden("platform admin is not configured (PLATFORM_ADMIN_TOKEN unset)")
-    if not x_platform_admin_token or x_platform_admin_token != settings.platform_admin_token:
+    if not is_platform_admin_token(x_platform_admin_token):
+        log.warning(
+            "platform_admin.rejected",
+            ip=request.client.host if request.client else None,
+            method=request.method,
+            path=request.url.path,
+        )
         raise Unauthorized("invalid X-Platform-Admin-Token")
+    _log_platform_admin_auth(request, via="require_platform_admin", product_id=None)
 
 
 # --- service token (product-scoped, X-Service-Token: pst_…) --------------------

@@ -133,8 +133,20 @@ def issue_token(
     return token, jti, exp
 
 
+# Claims `issue_token` always sets (and has since the first commit, so no live
+# token lacks them). Requiring them on decode means a validly-signed token that
+# is missing one is a 401 instead of a KeyError (500) downstream, or, for
+# `exp`, a token that never expires.
+REQUIRED_CLAIMS = ["exp", "iat", "sub", "jti", "typ"]
+
+
 def decode_token(token: str, *, expected_type: TokenType | None = None) -> dict[str, Any]:
-    payload = jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+    payload = jwt.decode(
+        token,
+        settings.jwt_secret,
+        algorithms=[settings.jwt_algorithm],
+        options={"require": REQUIRED_CLAIMS},
+    )
     if expected_type is not None and payload.get("typ") != expected_type:
         raise jwt.InvalidTokenError(f"expected token type {expected_type}, got {payload.get('typ')}")
     return payload

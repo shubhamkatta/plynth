@@ -76,7 +76,14 @@ class MockBillingProvider(BillingProvider):
         return sub
 
     async def parse_webhook(self, *, payload: bytes, signature: str) -> WebhookEvent:
-        # Echo the payload as-is — tests construct deterministic events.
+        # Echo the payload as-is — tests construct deterministic events. There
+        # is NO signature check, so in production this would let anyone POST a
+        # forged billing event: refuse (the webhook route turns this into the
+        # normal 400 invalid_signature). Real providers never reach here.
+        from app.core.config import settings
+
+        if settings.is_production:
+            raise RuntimeError("mock billing webhooks are disabled in production")
         import json
         body = json.loads(payload)
         return WebhookEvent(id=body.get("id", "evt_mock"), type=body["type"], data=body.get("data", {}))

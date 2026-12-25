@@ -644,6 +644,10 @@ async def confirm_password_reset(
         resource_type="user", resource_id=user.id,
         tenant_id=user.tenant_id, product_id=user.product_id,
     )
+    # Proving control of the mailbox is a stronger signal than the failed
+    # guesses that locked the account: lift the login throttle so the person
+    # who just reset isn't told to wait out the rest of the 15 minutes.
+    await throttle.clear("login", throttle.email_ident(user.product_id, user.email))
     return user
 
 

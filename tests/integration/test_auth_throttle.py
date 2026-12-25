@@ -232,3 +232,24 @@ async def test_counter_keys_have_ttl_and_hold_no_raw_email(client: AsyncClient) 
     await redis.aclose()
     assert keys
     assert not any("thr7" in k or "@" in k for k in keys)
+
+
+@pytest.mark.asyncio
+async def test_password_reset_lifts_the_login_lockout(client: AsyncClient) -> None:
+    await register_tenant(client, slug="thr8")
+    email = "owner@thr8.example.com"
+    for _ in range(throttle.LOGIN_MAX_ATTEMPTS + 1):
+        await _login(client, email, "wrong-password-1")
+    assert (await _login(client, email, PW)).status_code == 429
+
+    forgot = await client.post(
+        "/api/v1/auth/password/forgot", json={"email": email}, headers=product_headers("producta")
+    )
+    token = forgot.json()["reset_token"]
+    r = await client.post(
+        "/api/v1/auth/password/reset",
+        json={"token": token, "new_password": "BrandNewPassw0rd!!"},
+        headers=product_headers("producta"),
+    )
+    assert r.status_code in (200, 204), r.text
+    assert (await _login(client, email, "BrandNewPassw0rd!!")).status_code == 200

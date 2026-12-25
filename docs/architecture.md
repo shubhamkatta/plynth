@@ -636,6 +636,7 @@ On 401, refresh the token:
 POST /api/v1/auth/refresh
 body: { refresh_token }
 → new access + refresh pair (old refresh is revoked)
+  (replaying an already-revoked, unexpired refresh token more than 10 s after it was revoked is treated as theft: every active refresh token of that user is revoked and `user.refresh_reuse_detected` is audited; the response is still the ordinary 401. Replays inside the 10 s window — a double refresh — change nothing.)
 ```
 
 CORS: each product's web origin must be in `CORS_ORIGINS`.

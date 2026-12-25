@@ -368,8 +368,48 @@ async def login(
     )
 
 
+# A refresh token that was *just* rotated may legitimately arrive a second time:
+# a mobile app firing two refreshes at once, or retrying after a dropped
+# response. Replays inside this window keep the old behaviour (plain 401, no
+# further action). A replay after it is treated as theft.
+REFRESH_REUSE_GRACE = timedelta(seconds=10)
+
+
+async def _revoke_family_on_reuse(record: RefreshToken, *, ip_address: str | None) -> None:
+    """A long-revoked refresh token was presented again: either the legitimate
+    client or a thief holds a stale copy, and we cannot tell which. Revoke
+    every active refresh token for the user so the next refresh by *either*
+    party fails and the real user must re-authenticate.
+
+    Runs in its own transaction: the caller is about to raise `Unauthorized`,
+    which rolls the request's transaction back and would otherwise undo the
+    revocation and its audit row.
+    """
+    now = datetime.now(UTC)
+    async with session_scope() as tx:
+        result = await tx.execute(
+            update(RefreshToken)
+            .where(RefreshToken.user_id == record.user_id, RefreshToken.revoked_at.is_(None))
+            .values(revoked_at=now)
+        )
+        revoked = int(getattr(result, "rowcount", 0) or 0)
+        with bypass_product(), bypass_tenant():
+            user = await tx.get(User, record.user_id)
+        log.warning(
+            "auth.refresh_token_reuse_detected",
+            user_id=str(record.user_id), product_id=str(record.product_id),
+            ip=ip_address, revoked_active_tokens=revoked,
+        )
+        await audit.record(
+            tx, action="user.refresh_reuse_detected", actor_user_id=record.user_id,
+            actor_ip=ip_address, resource_type="user", resource_id=record.user_id,
+            tenant_id=user.tenant_id if user else None, product_id=record.product_id,
+            diff={"revoked_active_tokens": revoked},
+        )
+
+
 async def refresh(
-    db: AsyncSession, *, refresh_token: str
+    db: AsyncSession, *, refresh_token: str, ip_address: str | None = None
 ) -> tuple[User, str, str, datetime]:
     try:
         payload = decode_token(refresh_token, expected_type="refresh")
@@ -380,7 +420,16 @@ async def refresh(
     user_id = UUID(payload["sub"])
 
     record = await db.scalar(select(RefreshToken).where(RefreshToken.jti == jti))
-    if record is None or record.revoked_at is not None or record.expires_at <= datetime.now(UTC):
+    now = datetime.now(UTC)
+    if (
+        record is not None
+        and record.revoked_at is not None
+        and record.expires_at > now
+        and now - record.revoked_at > REFRESH_REUSE_GRACE
+    ):
+        # Same 401 either way; the family revocation is a side effect only.
+        await _revoke_family_on_reuse(record, ip_address=ip_address)
+    if record is None or record.revoked_at is not None or record.expires_at <= now:
         raise Unauthorized("refresh token revoked or expired")
 
     user = await db.get(User, user_id)

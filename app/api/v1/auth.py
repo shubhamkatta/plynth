@@ -158,9 +158,13 @@ async def accept_invite(
 
 @router.post("/refresh", response_model=TokenPair)
 async def refresh_tokens(
-    payload: RefreshRequest, db: Annotated[AsyncSession, Depends(get_db)]
+    payload: RefreshRequest,
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db)],
 ) -> TokenPair:
-    _, access, refresh, exp = await auth_svc.refresh(db, refresh_token=payload.refresh_token)
+    _, access, refresh, exp = await auth_svc.refresh(
+        db, refresh_token=payload.refresh_token, ip_address=client_ip(request)
+    )
     return TokenPair(access_token=access, refresh_token=refresh, expires_at=exp)
 
 

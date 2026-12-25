@@ -8,10 +8,19 @@ class AppError(Exception):
     status_code: int = 500
     code: str = "internal_error"
 
-    def __init__(self, message: str = "", *, details: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self,
+        message: str = "",
+        *,
+        details: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> None:
         super().__init__(message or self.code)
         self.message = message or self.code
         self.details = details or {}
+        # Extra response headers (e.g. `Retry-After` on a 429). Optional, so
+        # every existing `raise X("...")` is unchanged.
+        self.headers = headers or {}
 
 
 class NotFound(AppError):
@@ -52,6 +61,11 @@ class ValidationFailed(AppError):
 class RateLimited(AppError):
     status_code = 429
     code = "rate_limited"
+
+
+class ServiceUnavailable(AppError):
+    status_code = 503
+    code = "service_unavailable"
 
 
 class PaymentRequired(AppError):

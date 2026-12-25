@@ -15,6 +15,7 @@ import pyotp
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import throttle
 from app.core.exceptions import Conflict, RateLimited, Unauthorized, ValidationFailed
 from app.core.redis import get_redis
 from app.core.security import decode_token, issue_token
@@ -133,6 +134,20 @@ async def verify_challenge(
         raise Unauthorized(f"invalid MFA token: {exc}") from exc
 
     user_id = UUID(payload["sub"])
+    # Guess budget, counted BEFORE the code is checked. Two counters:
+    #  * per challenge token (jti): a leaked/replayed mfa_token is capped;
+    #  * per user: re-running the password step mints a fresh token (and
+    #    jti), so only the per-user counter stops a many-token, many-IP grind
+    #    of the 6-digit space. It is deliberately NOT reset by a password
+    #    login, only by a correct MFA code.
+    # Redis down => FAIL CLOSED (503): a 6-digit secret with no attempt
+    # counter is brute-forceable, so we refuse rather than verify unmetered.
+    # (Email-OTP MFA already depends on Redis, and TOTP users just retry.)
+    jti = str(payload["jti"])
+    await throttle.hit("mfa_jti", jti, limit=throttle.MFA_MAX_ATTEMPTS, fail_closed=True)
+    await throttle.hit(
+        "mfa_user", str(user_id), limit=throttle.MFA_MAX_ATTEMPTS, fail_closed=True
+    )
     with bypass_product(), bypass_tenant():
         user = await db.get(User, user_id)
     if user is None or not user.is_active:
@@ -155,6 +170,8 @@ async def verify_challenge(
         await _audit_mfa_failed(user, ip_address)
         raise
 
+    await throttle.clear("mfa_jti", jti)
+    await throttle.clear("mfa_user", str(user_id))
     return await auth_svc.complete_login(
         db, user=user, user_agent=user_agent, ip_address=ip_address,
         audit_diff={"mfa_method": user.mfa_method},
@@ -168,10 +185,15 @@ async def disable_mfa(
     if not user.mfa_method:
         raise ValidationFailed("MFA is not enabled")
 
+    # Same per-user budget as login-time verification (fail closed).
+    await throttle.hit(
+        "mfa_user", str(user.id), limit=throttle.MFA_MAX_ATTEMPTS, fail_closed=True
+    )
     if user.mfa_method == "totp":
         _verify_totp_code(user, code)
     elif user.mfa_method == "email":
         await _verify_otp(user, code)
+    await throttle.clear("mfa_user", str(user.id))
 
     old_method = user.mfa_method
     user.mfa_method = None

@@ -57,7 +57,9 @@ def register_handlers(app: FastAPI) -> None:
             **_ctx(request),
         )
         return JSONResponse(
-            _envelope(exc.code, exc.message, exc.details), status_code=exc.status_code
+            _envelope(exc.code, exc.message, exc.details),
+            status_code=exc.status_code,
+            headers=exc.headers or None,
         )
 
     @app.exception_handler(RequestValidationError)

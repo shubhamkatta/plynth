@@ -15,6 +15,7 @@ import structlog
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import throttle
 from app.core.config import settings
 from app.core.database import session_scope
 from app.core.exceptions import Conflict, NotFound, SignupClosed, Unauthorized
@@ -246,7 +247,20 @@ async def verify_credentials(
     tenant_slug: str | None,
     ip_address: str | None = None,
 ) -> User:
-    """Verify email/password credentials. Returns user on success."""
+    """Verify email/password credentials. Returns user on success.
+
+    Throttled per (product, email): `LOGIN_MAX_ATTEMPTS` attempts per 15
+    minutes, then 429 + Retry-After. Keyed on the address whether or not an
+    account exists, so the lockout reveals nothing about who is registered.
+    Redis being down FAILS OPEN here on purpose: a password is protected by
+    Argon2 and the per-IP limiter, and failing closed would turn a cache
+    outage into a login outage for every user (MFA, which has a 6-digit
+    secret, fails closed instead — see `services/mfa.py`).
+    """
+    throttle_ident = throttle.email_ident(product_id, email)
+    await throttle.hit(
+        "login", throttle_ident, limit=throttle.LOGIN_MAX_ATTEMPTS, fail_closed=False
+    )
     with bypass_product(), bypass_tenant():
         stmt = (
             select(User)
@@ -290,6 +304,7 @@ async def verify_credentials(
     if needs_rehash(user.password_hash):
         user.password_hash = hash_password(password)
 
+    await throttle.clear("login", throttle_ident)
     return user
 
 

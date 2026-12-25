@@ -1500,6 +1500,7 @@ for the consent URL.
 - Idempotency: `Idempotency-Key` header on every mutating billing/credit/jobs call. Persisted in `idempotency_keys`.
 - Webhook signature: provider-verified (`provider.parse_webhook`); failures return **400** so providers stop retrying.
 - Rate limit: Redis sliding window per IP + path; **fails open** on Redis outage (log warning).
+- Per-account throttle (`app/core/throttle.py`, Redis, 15-min fixed window, attempt is counted *before* the secret is checked, cleared on success): password login — 10 attempts per (product, email), keyed on the normalised address whether or not it exists (no existence oracle), **fails open** on Redis outage; MFA verify — 5 attempts per MFA-token `jti` **and** per user (the per-user counter is not reset by a password login), also applied to `DELETE /auth/mfa`, **fails closed** (503 `service_unavailable`) on Redis outage because a 6-digit code with no attempt counter is brute-forceable. Over the limit → `429 rate_limited` + `Retry-After`. Trade-off: an attacker who knows an email can lock that account's password login for ≤15 min.
 - CORS: explicit allow-list via `CORS_ORIGINS`; never `*` with credentials.
 - Audit: every state change writes an `audit_log` row, including the actor's `acting_from_tenant_id` on parent→child operations.
 

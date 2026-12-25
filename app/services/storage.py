@@ -240,6 +240,17 @@ async def get_document(
     return doc
 
 
+def _escape_like(value: str) -> str:
+    """Make `value` match literally inside a LIKE pattern.
+
+    `%` and `_` are LIKE wildcards and `\\` is the escape character, so a
+    caller-supplied prefix like `a_b` or `100%` would otherwise match keys it
+    does not name. Backslash is escaped first so the escapes we add are not
+    themselves re-escaped. Pair with `escape="\\"` on the `like()` call.
+    """
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 async def list_documents(
     db: AsyncSession,
     *,
@@ -268,7 +279,7 @@ async def list_documents(
     if since is not None:
         stmt = stmt.where(StorageDocument.updated_at > since)
     if prefix:
-        stmt = stmt.where(StorageDocument.key.like(f"{prefix}%"))
+        stmt = stmt.where(StorageDocument.key.like(f"{_escape_like(prefix)}%", escape="\\"))
     return (await db.scalars(stmt)).all()
 
 
